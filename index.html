@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="Orçamento da família: controle de gastos do casal em uma conta só.">
+  <title>Nosso Caixa</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="28" height="28">
+      <span>Nosso Caixa</span>
+    </div>
+    <div class="month-nav">
+      <button class="icon-btn" id="prevMonth" aria-label="Mês anterior">‹</button>
+      <span id="monthLabel"></span>
+      <button class="icon-btn" id="nextMonth" aria-label="Próximo mês">›</button>
+    </div>
+    <span id="syncBadge" class="sync-badge" title="Sincronização">● local</span>
+  </header>
+
+  <main id="view"></main>
+
+  <button class="fab" id="fab" aria-label="Novo lançamento">+</button>
+
+  <nav class="tabbar">
+    <button data-tab="home" class="active"><span>🏠</span>Início</button>
+    <button data-tab="tx"><span>📋</span>Lançamentos</button>
+    <button data-tab="budget"><span>🎯</span>Orçamento</button>
+    <button data-tab="goals"><span>🐷</span>Metas</button>
+    <button data-tab="settings"><span>⚙️</span>Ajustes</button>
+  </nav>
+
+  <dialog id="txDialog">
+    <form id="txForm" method="dialog">
+      <h2 id="txTitle">Novo lançamento</h2>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="type" value="despesa" checked><span>Despesa</span></label>
+        <label><input type="radio" name="type" value="receita"><span>Receita</span></label>
+      </div>
+      <label>Valor (R$)
+        <input name="amount" inputmode="decimal" placeholder="0,00" required autocomplete="off">
+      </label>
+      <label>Descrição
+        <input name="desc" placeholder="Ex.: Mercado" autocomplete="off">
+      </label>
+      <div class="row">
+        <label>Categoria <select name="cat"></select></label>
+        <label>Quem <select name="member"></select></label>
+      </div>
+      <div class="row">
+        <label>Data <input type="date" name="date" required></label>
+        <label>Pagamento
+          <select name="method">
+            <option>Pix</option><option>Débito</option><option>Crédito</option>
+            <option>Dinheiro</option><option>Boleto</option><option>Transferência</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Parcelas (valor = total) <input type="number" name="installments" min="1" max="48" value="1"></label>
+        <label class="check"><input type="checkbox" name="fixed"> Fixa mensal (repete 12 meses)</label>
+      </div>
+      <div class="actions">
+        <button type="button" class="ghost danger" id="txDelete" hidden>Excluir</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="txCancel">Cancelar</button>
+        <button type="submit" class="primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
