@@ -4,6 +4,7 @@ App de finanças para o casal controlar os gastos **em uma conta só**. É um PW
 
 ## O que ele faz
 
+- **Importação automática pelo Open Finance**: puxa as transações das contas e cartões dos dois (via Pluggy/MeuPluggy), coloca na categoria certa e marca de quem é cada banco. Ignora pagamento de fatura, transferências entre contas próprias e aplicações, para nada ser contado em dobro. Quando você corrige uma categoria, o app aprende para as próximas importações.
 - **Lançamento rápido por texto**: digite `mercado 235,90 crédito esposa`, `uber 23 ontem`, `recebi salário 6500` ou `tv 2400 10x crédito`. O app identifica o valor, a categoria, quem gastou, a forma de pagamento, a data e as parcelas.
 - **Saldo da família** do mês: receitas, despesas e quanto sobrou.
 - **Para onde foi o dinheiro**: gráfico por categoria.
@@ -49,6 +50,52 @@ Pronto: o que um lança aparece para o outro em segundos. Offline também funcio
 
 > O código da família funciona como uma senha: quem tiver o convite vê e edita o orçamento. Não compartilhe com outras pessoas.
 
+## Open Finance: gastos entrando sozinhos
+
+Um app pessoal não pode se conectar direto ao Open Finance; só instituições autorizadas pelo Banco Central podem. Por isso o app usa o **Pluggy**, um agregador autorizado, por meio do **MeuPluggy**, que é gratuito para quem acessa os próprios dados.
+
+```
+Bancos ──Open Finance──▶ MeuPluggy ──API──▶ Worker (guarda a chave) ──▶ Nosso Caixa
+```
+
+### 1. Conectar os bancos no MeuPluggy
+1. Crie uma conta em <https://meu.pluggy.ai>.
+2. Conecte cada banco e cartão (Nubank, Itaú, Inter…). A autorização é feita no app do próprio banco, pelo Open Finance.
+3. Sua esposa faz o mesmo com os bancos dela, na conta dela do MeuPluggy ou na mesma conta.
+
+### 2. Criar as credenciais da API no Pluggy
+1. Crie uma conta em <https://dashboard.pluggy.ai>. Ao criar, começa um período de teste. **Faça os passos abaixo durante o teste**: depois dele, o acesso aos dados do MeuPluggy continua gratuito, mas a primeira conexão precisa ser feita nesse período.
+2. Na sua aplicação, adicione o conector **MeuPluggy** à lista de conectores e crie uma **Development Application**. Anote o **Client ID** e o **Client Secret**. (Guia oficial: <https://github.com/pluggyai/meu-pluggy>.)
+3. Conecte o MeuPluggy pela aplicação de demonstração do Pluggy (botão *Connect*), uma vez **para cada banco**. Cada conexão gera um **Item ID**: anote todos.
+
+### 3. Publicar o intermediário (Cloudflare Worker, grátis)
+O Client Secret não deve ficar no celular, e a API do Pluggy não aceita chamadas diretas de páginas web. O arquivo `openfinance-worker/worker.js` resolve isso: guarda a chave e só permite **leitura** de contas e transações.
+
+1. Crie uma conta em <https://dash.cloudflare.com>, vá em **Workers & Pages → Create → Create Worker** e clique em **Deploy**.
+2. Clique em **Edit code**, apague o conteúdo, cole o conteúdo de `openfinance-worker/worker.js` e clique em **Deploy**.
+3. Em **Settings → Variables and Secrets**, adicione estes itens como *Secret*:
+   - `PLUGGY_CLIENT_ID` e `PLUGGY_CLIENT_SECRET`;
+   - `APP_TOKEN`: uma senha longa inventada por você;
+   - (opcional) `ALLOWED_ORIGIN`: o endereço do app, ex.: `https://seuusuario.github.io`.
+4. Anote o endereço do Worker (ex.: `https://nosso-caixa-of.seuusuario.workers.dev`).
+
+> Se preferir usar a linha de comando: `cd openfinance-worker && npx wrangler deploy`, seguido de `npx wrangler secret put PLUGGY_CLIENT_ID` (e o mesmo para as outras variáveis).
+
+### 4. Ligar no app
+Em **Ajustes → Open Finance**:
+1. Informe o endereço do Worker e o `APP_TOKEN`.
+2. Adicione cada **Item ID** com um nome (ex.: "Nubank dela") e de quem é a conta (Eu, Esposa ou Família).
+3. Toque em **Sincronizar agora**.
+
+Depois disso, o app busca as novidades sozinho sempre que é aberto (no máximo a cada 4 horas). Basta configurar **em um celular só**: com a conta compartilhada ligada, os lançamentos aparecem para os dois. Se os dois configurarem, nada é duplicado.
+
+**Bom saber**
+- O MeuPluggy atualiza os dados dos bancos por conta própria, normalmente uma vez por dia. Um gasto de agora pode demorar algumas horas para aparecer.
+- Lançamentos **pendentes** só são importados depois de compensados.
+- A autorização do Open Finance vence (em geral em até 12 meses). Quando vencer, renove no MeuPluggy.
+- Compras feitas no cartão entram uma a uma. Por isso o **pagamento da fatura** é ignorado: senão o mesmo gasto contaria duas vezes.
+- Também existe o modo **Direto**, que guarda as credenciais no aparelho, sem Worker. Ele só funciona se o Pluggy aceitar chamadas do navegador. Se aparecer "o navegador bloqueou a conexão", use o Worker.
+
 ## Estrutura
 
 | Arquivo | Função |
@@ -56,12 +103,14 @@ Pronto: o que um lança aparece para o outro em segundos. Offline também funcio
 | `index.html` | Telas e formulário de lançamento |
 | `styles.css` | Visual (tema claro/escuro automático) |
 | `app.js` | Lógica, lançamento rápido e sincronização |
+| `openfinance.js` | Importação dos bancos via Pluggy |
+| `openfinance-worker/` | Intermediário (Cloudflare Worker) que guarda a chave do Pluggy |
 | `sw.js` | Funcionamento offline |
 | `manifest.webmanifest`, `icon*` | Instalação como app |
 
 ## Ideias para próximas versões
 
-- Importar o extrato do banco (OFX/CSV) para não digitar tudo.
+- Importar extrato OFX/CSV de bancos que não estejam no MeuPluggy.
 - Registrar gastos por mensagem no WhatsApp ou Telegram com um bot.
 - Lembretes de contas a vencer.
 - Gerar APK com o Capacitor ou com a TWA (Bubblewrap) para publicar na Play Store.

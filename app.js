@@ -244,7 +244,7 @@ function txRow(t) {
   return `<li class="tx" data-edit="${t.id}">
     <div class="ico">${c.icon}</div>
     <div class="info"><b>${esc(t.desc || c.name)}</b>
-      <small><span class="dot" style="background:${m.color}"></span>${esc(m.name)} · ${esc(c.name)} · ${esc(t.method || '')}</small></div>
+      <small><span class="dot" style="background:${m.color}"></span>${esc(m.name)} · ${esc(c.name)} · ${t.source === 'of' ? '🏦 ' + esc(t.bank || 'Banco') : esc(t.method || '')}</small></div>
     <div class="val ${t.type === 'receita' ? 'in' : 'out'}">${t.type === 'receita' ? '+' : '−'}${money(t.amount)}</div>
   </li>`;
 }
@@ -308,6 +308,8 @@ function viewHome() {
     </form>
     <p class="hint">Lançamento rápido: valor + o que foi + (opcional) forma de pagamento, quem, "ontem", "3x".</p>
   </section>
+
+  ${window.OF ? OF.homeHtml() : ''}
 
   ${ins.length ? `<section class="card"><h3>Resumo do mês</h3>${ins.map(([i, t]) => `<div class="insight"><span>${i}</span><span>${t}</span></div>`).join('')}</section>` : ''}
 
@@ -433,6 +435,7 @@ function viewGoals() {
 function viewSettings() {
   const c = Sync.conf() || {};
   return `
+  ${window.OF ? OF.settingsHtml() : ''}
   <section class="card stack">
     <h3>Pessoas da família</h3>
     ${members().map((m) => `<div class="inline"><input type="color" value="${m.color}" data-mcolor="${m.id}"><input class="grow" value="${esc(m.name)}" data-mname="${m.id}"></div>`).join('')}
@@ -483,6 +486,7 @@ function viewSettings() {
 
 // ---------- eventos ----------
 function bindView(v) {
+  if (window.OF) OF.bind(v);
   $$('[data-edit]', v).forEach((el) => el.onclick = () => openTx(get('tx', el.dataset.edit)));
 
   const qf = $('#quickForm', v);
@@ -643,6 +647,7 @@ form.onsubmit = (e) => {
     installments: form.installments.value, fixed: form.fixed.checked,
   };
   localStorage.setItem('nossocaixa.lastMember', data.member);
+  if (editing && window.OF) OF.learn(get('tx', editing), data.cat);
   saveTx(data, editing);
   dlg.close();
   if (!editing && monthOf(data.date) !== month) month = monthOf(data.date);
