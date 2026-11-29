@@ -166,3 +166,6 @@ textarea { width: 100%; min-height: 110px; border-radius: 10px; border: 1px soli
   .hero .big { font-size: 28px; }
   .brand span { display: none; }
 }
+
+.skipped summary { cursor: pointer; padding: 6px 0; }
+.skipped .info b { white-space: normal; }

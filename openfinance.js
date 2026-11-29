@@ -4,6 +4,22 @@
 
 const OF = (() => {
   const KEY = 'nossocaixa.of';
+  const SKIP_KEY = 'nossocaixa.of.skipped';
+  // Lançamentos que a importação deixou de fora, com o motivo — para o usuário conferir e importar se quiser
+  const skippedMap = () => { try { return JSON.parse(localStorage.getItem(SKIP_KEY) || '{}'); } catch { return {}; } };
+  const saveSkipped = (m) => {
+    const arr = Object.values(m).sort((a, b) => b.tx.date.localeCompare(a.tx.date)).slice(0, 300);
+    try { localStorage.setItem(SKIP_KEY, JSON.stringify(Object.fromEntries(arr.map((x) => [x.tx.id, x])))); } catch { /* cheio */ }
+  };
+  function internalReason(t) {
+    const cat = (t.category || '').toLowerCase();
+    if (cat === 'credit card payment') return 'pagamento de fatura';
+    if (cat === 'same person transfer') return 'transferência entre contas próprias';
+    if (cat === 'investments') return 'investimento / aplicação';
+    const m = (t.description || '').match(INTERNAL_DESC);
+    if (m) return /fatura/i.test(m[0]) ? 'pagamento de fatura' : /resgate/i.test(m[0]) ? 'resgate de aplicação' : /aplica/i.test(m[0]) ? 'aplicação' : 'transferência entre contas próprias';
+    return null;
+  }
   const API = 'https://api.pluggy.ai';
   let apiKeyCache = null, running = false, lastMsg = '';
 
@@ -134,6 +150,7 @@ const OF = (() => {
       ? new Date(c.lastSync - 10 * 864e5).toISOString().slice(0, 10)
       : (c.since || addMonths(todayISO(), -2));
     let added = 0, skipped = 0;
+    const skipMap = skippedMap();
     try {
       for (const item of c.items) {
         let bank = item.label || 'Banco';
@@ -141,15 +158,22 @@ const OF = (() => {
         const accs = (await api(`/accounts?itemId=${encodeURIComponent(item.id)}`)).results || [];
         for (const acc of accs) {
           for (const t of await allTransactions(acc.id, from)) {
-            if (t.status === 'PENDING') continue;          // pendentes mudam de id ao compensar
             if (items['tx_of_' + t.id]) continue;          // já importado (ou excluído de propósito)
-            if (c.skipInternal && (INTERNAL_CATS.some((k) => (t.category || '').toLowerCase() === k) || INTERNAL_DESC.test(t.description || ''))) { skipped++; continue; }
             if (!t.amount) continue;
-            put('tx', toTx(t, acc, item, bank));
+            const tx = toTx(t, acc, item, bank);
+            // pendentes mudam de id ao compensar: ficam só na lista de ignorados até compensar
+            if (t.status === 'PENDING') { skipMap[tx.id] = { tx, reason: 'pendente no banco', pending: true }; skipped++; continue; }
+            const why = c.skipInternal ? internalReason(t) : null;
+            if (why) { skipMap[tx.id] = { tx, reason: why }; skipped++; continue; }
+            delete skipMap[tx.id];
+            put('tx', tx);
             added++;
           }
         }
       }
+      // os que já viraram lançamento saem da lista
+      for (const id of Object.keys(skipMap)) if (items['tx_' + id]) delete skipMap[id];
+      saveSkipped(skipMap);
       c.lastSync = Date.now(); c.lastAdded = added; save(c);
       lastMsg = '';
       toast(added ? `🏦 ${added} lançamento(s) importado(s) dos bancos` : '🏦 Bancos em dia — nada novo');
@@ -189,6 +213,18 @@ const OF = (() => {
     return `<section class="card inline" style="justify-content:space-between"><span class="small" id="ofStatus">${statusLine()}</span><button class="ghost" id="ofSyncHome" ${running ? 'disabled' : ''}>Atualizar</button></section>`;
   }
 
+  function skippedHtml() {
+    const list = Object.values(skippedMap()).filter((x) => !items['tx_' + x.tx.id]).sort((a, b) => b.tx.date.localeCompare(a.tx.date));
+    if (!list.length) return '';
+    return `<details class="skipped"><summary class="small">🔎 Ignorados na importação (${list.length}): toque para conferir</summary>
+      <p class="small">Movimentações que o app deixou de fora para não contar em dobro. Se alguma for gasto ou receita de verdade, toque em <b>Importar</b>.</p>
+      <ul class="tx-list">${list.map((x) => `<li class="tx" style="cursor:default">
+        <div class="info"><b>${esc(x.tx.desc)}</b><small>${x.tx.date.split('-').reverse().join('/')} · ${esc(x.tx.bank || '')} · ${esc(x.reason)}</small></div>
+        <div class="val ${x.tx.type === 'receita' ? 'in' : 'out'}">${x.tx.type === 'receita' ? '+' : '−'}${money(x.tx.amount)}</div>
+        ${x.pending ? '<small class="small">aguarde</small>' : `<button class="ghost" data-of-import="${esc(x.tx.id)}">Importar</button>`}
+      </li>`).join('')}</ul></details>`;
+  }
+
   function settingsHtml() {
     const c = conf();
     const memOpts = (sel) => members().map((m) => `<option value="${m.id}" ${sel === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
@@ -197,6 +233,7 @@ const OF = (() => {
     <h3>🏦 Open Finance: importar gastos dos bancos</h3>
     <p class="small">Puxa automaticamente as transações das contas e cartões de vocês via <b>Pluggy / MeuPluggy</b> (gratuito para uso pessoal). Passo a passo no README.</p>
     <div class="small" id="ofStatus">${statusLine()}</div>
+    ${skippedHtml()}
     <label>Modo de conexão
       <select id="ofMode">
         <option value="proxy" ${c.mode === 'proxy' ? 'selected' : ''}>Intermediário (recomendado)</option>
@@ -265,6 +302,11 @@ const OF = (() => {
     $$('[data-of-del]').forEach((b) => b.onclick = () => { const c = read(); c.items.splice(+b.dataset.ofDel, 1); save(c); render(); });
     $('#ofSave').onclick = () => { read(); toast('Configuração salva.'); render(); };
     $('#ofSyncNow').onclick = () => { read(); sync(); };
+    $$('[data-of-import]').forEach((b) => b.onclick = () => {
+      const m = skippedMap(), x = m[b.dataset.ofImport]; if (!x) return;
+      put('tx', x.tx); delete m[x.tx.id]; saveSkipped(m);
+      toast(`Importado: ${x.tx.desc} (${money(x.tx.amount)})`); render();
+    });
     $('#ofReset').onclick = () => {
       if (!confirm('Buscar de novo desde a data inicial? Lançamentos já importados (ou que você excluiu) não são duplicados.')) return;
       const c = read(); delete c.lastSync; save(c); sync();
