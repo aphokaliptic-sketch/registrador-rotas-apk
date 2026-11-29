@@ -44,9 +44,9 @@ const STORE_KEY = 'nossocaixa.v1';
 const CONF_KEY = 'nossocaixa.sync';
 
 const DEFAULT_MEMBERS = [
-  { id: 'eu', name: 'Eu', color: '#fafafa' },
-  { id: 'esposa', name: 'Esposa', color: '#9a9a9a' },
-  { id: 'familia', name: 'Família', color: '#555555' },
+  { id: 'eu', name: 'Eu', color: '#111111' },
+  { id: 'esposa', name: 'Esposa', color: '#8c8c8c' },
+  { id: 'familia', name: 'Família', color: '#c8c8c8' },
 ];
 const DEFAULT_CATS = [
   ['mercado', 'Mercado', '🛒', 'despesa', ['mercado', 'supermercado', 'feira', 'padaria', 'acougue', 'hortifruti', 'atacadao', 'assai']],
@@ -69,7 +69,7 @@ const DEFAULT_CATS = [
   ['outras_rec', 'Outras receitas', '➕', 'receita', ['reembolso', 'presente', 'pix recebido']],
 ].map(([id, name, icon, type, keys]) => ({ id, name, icon, type, keys, budget: 0 }));
 // cores antigas (versão colorida) → tons do tema preto e branco
-const OLD_COLORS = { '#0f766e': '#fafafa', '#db2777': '#9a9a9a', '#6366f1': '#555555' };
+const OLD_COLORS = { '#0f766e': '#111111', '#db2777': '#8c8c8c', '#6366f1': '#c8c8c8', '#fafafa': '#111111', '#9a9a9a': '#8c8c8c', '#555555': '#c8c8c8' };
 const mono = (m) => (m && OLD_COLORS[(m.color || '').toLowerCase()] ? { ...m, color: OLD_COLORS[m.color.toLowerCase()] } : m);
 
 let items = {};
@@ -109,7 +109,7 @@ function mergeRemote(it) {
 const members = () => list('member').map(mono).sort((a, b) => DEFAULT_MEMBERS.findIndex((m) => m.id === a.id) - DEFAULT_MEMBERS.findIndex((m) => m.id === b.id));
 const cats = (type) => list('cat').filter((c) => !type || c.type === type);
 const catOf = (id) => get('cat', id) || { name: 'Sem categoria', icon: '❔', type: 'despesa' };
-const memberOf = (id) => mono(get('member', id)) || { name: '—', color: '#6b6b6b' };
+const memberOf = (id) => mono(get('member', id)) || { name: '—', color: '#9b9b9b' };
 const txOfMonth = (ym) => list('tx').filter((t) => monthOf(t.date) === ym);
 // Cartão de crédito, sem contar duas vezes:
 //  • a COMPRA no cartão entra nas categorias, no orçamento e em "quem gastou" (com o que vocês gastam);

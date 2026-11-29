@@ -296,7 +296,7 @@ const Game = (() => {
     const levelUp = s.level > (seen.level || 1);
     if (!fresh && !levelUp) return;
     const el = $('#celebrate');
-    const conf = Array.from({ length: 28 }, (_, i) => `<i class="confetti" style="left:${(i * 37) % 100}%;background:${['#fff', '#8c8c8c', '#ffb020', '#ff5a36'][i % 4]};animation-delay:${(i % 7) * 0.08}s"></i>`).join('');
+    const conf = Array.from({ length: 28 }, (_, i) => `<i class="confetti" style="left:${(i * 37) % 100}%;background:${['#ffffff', '#0a0a0a', '#ffa41b', '#ff5a36'][i % 4]};animation-delay:${(i % 7) * 0.08}s"></i>`).join('');
     el.innerHTML = `${conf}<div class="box">
       <div class="medal">${fresh ? fresh.icon : '⭐'}</div>
       <small>${fresh ? 'Conquista desbloqueada' : 'Subiu de nível'}</small>
