@@ -86,6 +86,7 @@ const get = (kind, id) => { const i = items[`${kind}_${id}`]; return i && !i.del
 
 function put(kind, obj) {
   const it = { ...obj, kind, updatedAt: Date.now() };
+  for (const k of Object.keys(it)) if (it[k] === undefined) delete it[k];
   items[`${kind}_${it.id}`] = it;
   persist(); Sync.push(it);
   return it;
@@ -122,6 +123,34 @@ function totals(txs) {
     else out += t.amount;
   }
   return { inc, out, card, bal: inc - out };
+}
+
+// ---------- lançamentos repetidos ----------
+// Mesmo tipo, valor, data, descrição, pessoa e categoria, lançados à mão (não vindos do banco).
+function findDupes() {
+  const groups = {};
+  for (const t of list('tx')) {
+    if (t.source === 'of') continue;
+    const k = [t.type, t.amount, t.date, norm(t.desc), t.member, t.cat].join('|');
+    (groups[k] = groups[k] || []).push(t);
+  }
+  return Object.values(groups).filter((g) => g.length > 1)
+    .map((g) => g.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0)));
+}
+function dupesBanner() {
+  const g = findDupes();
+  if (!g.length) return '';
+  const extra = g.reduce((s, x) => s + x.length - 1, 0);
+  return `<section class="card alert">
+    <b>Encontramos ${extra} lançamento(s) repetido(s)</b>
+    <ul class="small">${g.slice(0, 5).map((x) => `<li>${esc(x[0].desc)} · ${money(x[0].amount)} · ${x[0].date.split('-').reverse().join('/')} — <b>${x.length}×</b></li>`).join('')}</ul>
+    <button class="primary" id="dedupe">Apagar repetidos e deixar só 1 de cada</button>
+  </section>`;
+}
+function removeDupes() {
+  let n = 0;
+  for (const g of findDupes()) for (const t of g.slice(1)) { remove('tx', t.id); n++; }
+  return n;
 }
 
 // ---------- sincronização (Firebase Firestore, opcional) ----------
@@ -178,7 +207,10 @@ const Sync = {
   stop() { if (this.unsub) this.unsub(); this.unsub = null; this.on = false; this.badge('local'); },
   push(it) {
     if (!this.on || !this.ref) return;
-    this.ref.doc(`${it.kind}_${it.id}`).set(it).catch((e) => console.error(e));
+    try {
+      const clean = JSON.parse(JSON.stringify(it));   // remove campos undefined (o Firestore recusa)
+      this.ref.doc(`${it.kind}_${it.id}`).set(clean).catch((e) => console.error(e));
+    } catch (e) { console.error('sync push', e); }
   },
 };
 
@@ -307,6 +339,7 @@ function viewHome() {
   if (inc > 0 && bal < 0) ins.push(['❗', `As despesas passaram a renda em ${money(-bal)} neste mês.`]);
 
   return `
+  ${dupesBanner()}
   <section class="card hero">
     <h3>Saldo da família em ${esc(monthName(month))}</h3>
     <div class="big">${money(bal)}</div>
@@ -393,6 +426,7 @@ function viewTx() {
   if (day) html += '</ul>';
   if (filter.kind === 'skip') html = ign.length ? OF.skippedRows(ign) : '';
   return `
+  ${dupesBanner()}
   <section class="card stack">
     <div class="seg kinds">${kinds.map(([k, l]) => `<button type="button" data-kind="${k}" class="${filter.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="filters">
@@ -518,6 +552,12 @@ function viewSettings() {
 // ---------- eventos ----------
 function bindView(v) {
   if (window.OF) OF.bind(v);
+  const dd = $('#dedupe', v);
+  if (dd) dd.onclick = () => {
+    const extra = findDupes().reduce((s, x) => s + x.length - 1, 0);
+    if (!confirm(`Apagar ${extra} lançamento(s) repetido(s)? Fica 1 de cada.`)) return;
+    toast(`${removeDupes()} repetido(s) apagado(s) ✔`); render();
+  };
   $$('[data-edit]', v).forEach((el) => el.onclick = () => openTx(get('tx', el.dataset.edit)));
 
   const qf = $('#quickForm', v);
@@ -660,6 +700,7 @@ function openTx(t) {
   form.date.value = t?.date || (month === monthOf(todayISO()) ? todayISO() : month + '-01');
   form.method.value = t?.method || 'Pix';
   form.installments.disabled = form.fixed.disabled = !!t;
+  formError('');
   dlg.showModal();
   if (!t) setTimeout(() => form.amount.focus(), 50);
 }
@@ -672,21 +713,41 @@ $('#txDelete').onclick = () => {
   else if (siblings.length > 1 || confirm('Excluir este lançamento?')) remove('tx', editing);
   dlg.close(); render();
 };
+function formError(msg, field) {
+  const p = $('#txError');
+  p.textContent = msg || ''; p.hidden = !msg;
+  if (field) { field.focus(); field.scrollIntoView({ block: 'center' }); }
+}
+let saving = false;
 form.onsubmit = (e) => {
   e.preventDefault();
+  if (saving) return;                      // evita salvar duas vezes com toques repetidos
+  formError('');
   const amount = parseMoney(form.amount.value);
-  if (!amount || amount <= 0) { toast('Informe um valor válido.'); return; }
+  if (!amount || amount <= 0) { formError('Informe o valor (ex.: 2000 ou 1.500,50).', form.amount); return; }
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(form.date.value) ? form.date.value : todayISO();
+  const inst = Math.max(1, Math.min(48, parseInt(form.installments.value, 10) || 1));
   const data = {
     type: form.type.value, amount, desc: form.desc.value.trim() || catOf(form.cat.value).name,
-    cat: form.cat.value, member: form.member.value, date: form.date.value, method: form.method.value,
-    installments: form.installments.value, fixed: form.fixed.checked,
+    cat: form.cat.value, member: form.member.value, date, method: form.method.value,
+    installments: inst, fixed: form.fixed.checked,
   };
-  localStorage.setItem('nossocaixa.lastMember', data.member);
-  if (editing && window.OF) OF.learn(get('tx', editing), data.cat);
-  saveTx(data, editing);
+  saving = true;
+  try {
+    localStorage.setItem('nossocaixa.lastMember', data.member);
+    if (editing && window.OF) OF.learn(get('tx', editing), data.cat);
+    saveTx(data, editing);
+  } catch (err) {
+    console.error(err);
+  } finally {
+    saving = false;
+  }
   dlg.close();
-  if (!editing && monthOf(data.date) !== month) month = monthOf(data.date);
-  toast('Salvo ✔'); render();
+  const moved = !editing && monthOf(data.date) !== month;
+  if (moved) month = monthOf(data.date);
+  if (navigator.vibrate) navigator.vibrate(15);
+  toast(`${data.type === 'receita' ? 'Receita' : 'Despesa'} de ${money(amount)} salva ✔${moved ? ` (em ${monthName(month)})` : ''}`);
+  render();
 };
 
 // ---------- navegação ----------

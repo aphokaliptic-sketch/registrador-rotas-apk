@@ -38,7 +38,7 @@
   </nav>
 
   <dialog id="txDialog">
-    <form id="txForm" method="dialog">
+    <form id="txForm" method="dialog" novalidate>
       <h2 id="txTitle">Novo lançamento</h2>
       <div class="seg" role="radiogroup">
         <label><input type="radio" name="type" value="despesa" checked><span>Despesa</span></label>
@@ -67,6 +67,7 @@
         <label>Parcelas (valor = total) <input type="number" name="installments" min="1" max="48" value="1"></label>
         <label class="check"><input type="checkbox" name="fixed"> Fixa mensal (repete 12 meses)</label>
       </div>
+      <p id="txError" class="form-error" role="alert" hidden></p>
       <div class="actions">
         <button type="button" class="ghost danger" id="txDelete" hidden>Excluir</button>
         <span class="spacer"></span>
