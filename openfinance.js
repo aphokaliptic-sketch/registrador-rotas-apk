@@ -255,16 +255,21 @@ const OF = (() => {
         if (failed.includes(bank)) continue;
         try {
           for (const t of await allTransactions(acc.id, from)) {
-            if (items['tx_of_' + t.id]) continue;          // já importado (ou excluído de propósito)
+            const prev = items['tx_of_' + t.id];
+            // já importado, ou excluído por você → não mexe. Se foi escondido pelo app (está nos ignorados), reavalia.
+            if (prev && !(prev.deleted && skipMap['of_' + t.id])) continue;
             if (!t.amount) continue;
             const tx = toTx(t, acc, item, bank);
             // pendentes mudam de id ao compensar: ficam só na lista de ignorados até compensar
             if (t.status === 'PENDING') { skipMap[tx.id] = { tx, reason: 'pendente no banco', pending: true }; skipped++; continue; }
             const forcedIncome = tx.type === 'receita' && incomeMatch(t);   // ex.: tudo que vem do BRB
-            const why = forcedIncome ? null
+            const internal = c.skipInternal ? internalReason(t) : null;
+            // Pagar fatura é despesa (no saldo), mesmo que o destinatário tenha o nome de vocês
+            const billPay = internal === 'pagamento de fatura' && tx.type === 'despesa' && acc.type !== 'CREDIT';
+            const why = forcedIncome || billPay ? (billPay ? internal : null)
               : coupleMatch(t, ids) ? 'transferência entre o casal'
-              : c.skipInternal ? internalReason(t) : null;
-            if (why === 'pagamento de fatura' && tx.type === 'despesa' && acc.type !== 'CREDIT' && get('cat', 'fatura')) {
+              : internal;
+            if (billPay && get('cat', 'fatura')) {
               delete skipMap[tx.id];
               put('tx', { ...tx, cat: 'fatura' });
               added++;
@@ -328,7 +333,7 @@ const OF = (() => {
     const keys = (conf().incomeKeys || '').split(',').map((k) => norm(k).trim()).filter((k) => k && !/^\d+$/.test(k));
     let n = 0;
     for (const t of list('tx')) {
-      if (t.source !== 'of' || t.forced) continue;
+      if (t.source !== 'of' || t.forced || t.cat === 'fatura') continue;
       if (!coupleMatchText(t.desc, ids)) continue;
       if (t.type === 'receita' && keys.some((k) => norm(t.desc).includes(k))) continue;  // ex.: veio do BRB
       if (t.type === 'receita' && t.cat === 'salario' && get('cat', 'salario')) continue; // marcado como salário (BRB)
@@ -366,8 +371,23 @@ const OF = (() => {
     return `<section class="card inline" style="justify-content:space-between"><span class="small" id="ofStatus">${statusLine()}</span><button class="ghost" id="ofSyncHome" ${running ? 'disabled' : ''}>Atualizar</button></section>`;
   }
 
+  function skippedItems({ ym, member, q } = {}) {
+    return Object.values(skippedMap())
+      .filter((x) => !get('tx', x.tx.id))
+      .filter((x) => !ym || monthOf(x.tx.date) === ym)
+      .filter((x) => !member || x.tx.member === member)
+      .filter((x) => !q || norm(x.tx.desc + ' ' + x.reason).includes(q))
+      .sort((a, b) => b.tx.date.localeCompare(a.tx.date));
+  }
+  function skippedRows(list) {
+    return `<ul class="tx-list wrap">${list.map((x) => `<li class="tx" style="cursor:default">
+        <div class="info"><b>${esc(x.tx.desc)}</b><small>${x.tx.date.split('-').reverse().join('/')} · ${esc(memberOf(x.tx.member).name)} · ${esc(x.tx.bank || '')} · <i>${esc(x.reason)}</i></small></div>
+        <div class="val ${x.tx.type === 'receita' ? 'in' : 'out'}">${x.tx.type === 'receita' ? '+' : '−'}${money(x.tx.amount)}</div>
+        ${x.pending ? '<small class="small">aguarde</small>' : `<button class="ghost" data-of-import="${esc(x.tx.id)}">Importar</button>`}
+      </li>`).join('')}</ul>`;
+  }
   function skippedHtml() {
-    const list = Object.values(skippedMap()).filter((x) => !get('tx', x.tx.id)).sort((a, b) => b.tx.date.localeCompare(a.tx.date));
+    const list = skippedItems();
     if (!list.length) return '';
     return `<details class="skipped"><summary class="small">🔎 Ignorados na importação (${list.length}): toque para conferir</summary>
       <p class="small">Movimentações que o app deixou de fora para não contar em dobro. Se alguma for gasto ou receita de verdade, toque em <b>Importar</b>.</p>
@@ -444,6 +464,11 @@ const OF = (() => {
   function bind(v) {
     $$('[data-go]', v).forEach((b) => b.onclick = () => { tab = b.dataset.go; render(); setTimeout(() => $('#ofCard')?.scrollIntoView({ behavior: 'smooth' }), 50); });
     const h = $('#ofSyncHome', v); if (h) h.onclick = () => sync();
+    $$('[data-of-import]', v).forEach((b) => b.onclick = () => {
+      const m = skippedMap(), x = m[b.dataset.ofImport]; if (!x) return;
+      put('tx', { ...x.tx, forced: true }); delete m[x.tx.id]; saveSkipped(m);
+      toast(`Importado: ${x.tx.desc} (${money(x.tx.amount)})`); render();
+    });
     if (!$('#ofCard', v)) return;
     const read = () => {
       const c = conf();
@@ -469,11 +494,6 @@ const OF = (() => {
       toast(n ? `Configuração salva · ${n} transferência(s) entre vocês retirada(s)` : 'Configuração salva.'); render();
     };
     $('#ofSyncNow').onclick = () => { read(); sync(); };
-    $$('[data-of-import]').forEach((b) => b.onclick = () => {
-      const m = skippedMap(), x = m[b.dataset.ofImport]; if (!x) return;
-      put('tx', { ...x.tx, forced: true }); delete m[x.tx.id]; saveSkipped(m);
-      toast(`Importado: ${x.tx.desc} (${money(x.tx.amount)})`); render();
-    });
     $('#ofReset').onclick = () => {
       if (!confirm('Buscar de novo desde a data inicial? Lançamentos já importados (ou que você excluiu) não são duplicados.')) return;
       const c = read(); delete c.lastSync; save(c); sync();
@@ -538,7 +558,7 @@ const OF = (() => {
     </section>`;
   }
 
-  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, cardsHtml, _toTx: toTx };
+  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, cardsHtml, skippedItems, skippedRows, _toTx: toTx };
 })();
 
 window.OF = OF;

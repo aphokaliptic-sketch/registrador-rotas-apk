@@ -238,7 +238,7 @@ function saveTx(data, editingId) {
 // ---------- estado da UI ----------
 let tab = 'home';
 let month = monthOf(todayISO());
-let filter = { q: '', member: '', cat: '' };
+let filter = { q: '', member: '', cat: '', kind: '' };   // kind: '' | in | out | card | skip
 
 // ---------- telas ----------
 function render() {
@@ -364,8 +364,22 @@ function viewTx() {
   if (q) txs = txs.filter((t) => norm(t.desc).includes(q) || norm(catOf(t.cat).name).includes(q));
   if (filter.member) txs = txs.filter((t) => t.member === filter.member);
   if (filter.cat) txs = txs.filter((t) => t.cat === filter.cat);
+  const all = totals(txs);
+  if (filter.kind === 'in') txs = txs.filter((t) => t.type === 'receita');
+  if (filter.kind === 'out') txs = txs.filter((t) => t.type === 'despesa' && !isCardBuy(t));
+  if (filter.kind === 'card') txs = txs.filter(isCardBuy);
   txs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
-  const { inc, out, card } = totals(txs);
+  const { inc, out, card } = all;
+  const ign = filter.kind === 'skip' && window.OF ? OF.skippedItems({ ym: month, member: filter.member, q }) : [];
+  const kinds = [['', 'Tudo'], ['in', 'Entradas'], ['out', 'Saídas'], ['card', 'Cartão'], ...(window.OF ? [['skip', 'Ignorados']] : [])];
+  const sum = (a) => a.reduce((s, x) => s + x.amount, 0);
+  const summary = {
+    '': `Entradas <b class="val in">${money(inc)}</b> · Saídas <b class="val out">${money(out)}</b>${card ? ` · Compras no cartão <b>${money(card)}</b>` : ''}`,
+    in: `Total de entradas no mês: <b class="val in">${money(sum(txs))}</b>`,
+    out: `Total que saiu das contas: <b class="val out">${money(sum(txs))}</b> <span class="small">(Pix, débito, boletos e faturas pagas)</span>`,
+    card: `Compras no cartão no mês: <b>${money(sum(txs))}</b> <span class="small">(no saldo, conta a fatura paga)</span>`,
+    skip: `Fora da conta: entradas <b class="val in">${money(sum(ign.filter((x) => x.tx.type === 'receita').map((x) => x.tx)))}</b> · saídas <b class="val out">${money(sum(ign.filter((x) => x.tx.type !== 'receita').map((x) => x.tx)))}</b>. Se algo aqui deveria contar, toque em <b>Importar</b>.`,
+  }[filter.kind];
   let html = '', day = '';
   for (const t of txs) {
     if (t.date !== day) {
@@ -377,14 +391,16 @@ function viewTx() {
     html += txRow(t);
   }
   if (day) html += '</ul>';
+  if (filter.kind === 'skip') html = ign.length ? OF.skippedRows(ign) : '';
   return `
   <section class="card stack">
+    <div class="seg kinds">${kinds.map(([k, l]) => `<button type="button" data-kind="${k}" class="${filter.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="filters">
       <input id="fQ" placeholder="Buscar…" value="${esc(filter.q)}">
       <select id="fMember"><option value="">Todos</option>${members().map((m) => `<option value="${m.id}" ${filter.member === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
       <select id="fCat"><option value="">Todas categorias</option>${cats().map((c) => `<option value="${c.id}" ${filter.cat === c.id ? 'selected' : ''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select>
     </div>
-    <div class="inline small">Receitas <b class="val in">${money(inc)}</b> · Saídas <b class="val out">${money(out)}</b>${card ? ` · Compras no cartão <b>${money(card)}</b>` : ''} · ${txs.length} lançamento(s)</div>
+    <div class="small">${summary} · ${filter.kind === 'skip' ? ign.length : txs.length} item(ns)</div>
   </section>
   <section class="card">${html || '<div class="empty">Nada encontrado neste mês.</div>'}</section>`;
 }
@@ -522,6 +538,7 @@ function bindView(v) {
     fQ.oninput = () => { filter.q = fQ.value; const pos = fQ.selectionStart; render(); const n = $('#fQ'); n.focus(); n.setSelectionRange(pos, pos); };
     $('#fMember', v).onchange = (e) => { filter.member = e.target.value; render(); };
     $('#fCat', v).onchange = (e) => { filter.cat = e.target.value; render(); };
+    $$('[data-kind]', v).forEach((b) => b.onclick = () => { filter.kind = b.dataset.kind; render(); });
   }
 
   $$('[data-budget]', v).forEach((el) => el.onchange = () => {
