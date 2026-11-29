@@ -41,7 +41,21 @@ const OF = (() => {
     apiKeyCache = { key: (await r.json()).apiKey, exp: Date.now() + 90 * 60 * 1000 };
     return apiKeyCache.key;
   }
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  const TEMPORARY = [429, 500, 502, 503, 504];
   async function api(path) {
+    const waits = [2000, 5000, 10000];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await apiOnce(path);
+      } catch (e) {
+        if (!e.temporary || attempt >= waits.length) throw e;
+        lastMsg = `O Pluggy está lento, tentando de novo (${attempt + 1}/${waits.length})…`; refreshUi();
+        await sleep(waits[attempt]);
+      }
+    }
+  }
+  async function apiOnce(path) {
     const c = conf();
     let r;
     try {
@@ -59,7 +73,14 @@ const OF = (() => {
       throw e;
     }
     if (r.status === 401 && c.mode === 'proxy') throw new Error('Token do intermediário incorreto.');
-    if (!r.ok) throw new Error(`Pluggy respondeu ${r.status}: ${(await r.text()).slice(0, 160)}`);
+    if (!r.ok) {
+      const body = (await r.text()).slice(0, 160);
+      const err = new Error(TEMPORARY.includes(r.status)
+        ? `O Pluggy não respondeu a tempo (erro ${r.status}${body ? ': ' + body.replace(/[{}"]/g, ' ').trim().slice(0, 90) : ''}). Tente de novo em alguns minutos.`
+        : `Pluggy respondeu ${r.status}: ${body}`);
+      err.temporary = TEMPORARY.includes(r.status);
+      throw err;
+    }
     return r.json();
   }
   // GET /v2/transactions — paginação por cursor: { results, next } (next = link com ?after=…, ou null)
@@ -170,8 +191,10 @@ const OF = (() => {
     let added = 0, skipped = 0;
     const skipMap = skippedMap();
     try {
+      const failed = [];
       for (const item of c.items) {
         let bank = item.label || 'Banco';
+        try {
         try { const it = await api(`/items/${encodeURIComponent(item.id)}`); bank = item.label || it.connector?.name || bank; } catch { /* segue com o rótulo */ }
         const accs = (await api(`/accounts?itemId=${encodeURIComponent(item.id)}`)).results || [];
         for (const acc of accs) {
@@ -204,6 +227,10 @@ const OF = (() => {
             added++;
           }
         }
+        } catch (e) {
+          if (e.temporary === undefined && !/Pluggy respondeu/.test(e.message)) throw e; // erro de configuração: para tudo
+          console.error(bank, e); failed.push(bank);
+        }
       }
       // retrato do dia: quanto há nas contas e quanto se deve nos cartões (para ver a tendência)
       const accts = list('acct').filter((a) => Date.now() - (a.seenAt || 0) < 3 * 864e5);
@@ -215,9 +242,17 @@ const OF = (() => {
       // os que já viraram lançamento saem da lista
       for (const id of Object.keys(skipMap)) if (items['tx_' + id]) delete skipMap[id];
       saveSkipped(skipMap);
-      c.lastSync = Date.now(); c.lastAdded = added; save(c);
-      lastMsg = '';
-      toast(added ? `🏦 ${added} lançamento(s) importado(s) dos bancos` : '🏦 Bancos em dia — nada novo');
+      c.lastAdded = added;
+      if (failed.length) {
+        // não avança a data da última sincronização: na próxima, o período destes bancos é buscado de novo
+        save(c);
+        lastMsg = `Não consegui atualizar: ${failed.join(', ')} (Pluggy instável). Os outros bancos foram atualizados; tente "Sincronizar agora" de novo em alguns minutos.`;
+        toast(`🏦 ${added} importado(s). Falhou: ${failed.join(', ')}. Tente de novo mais tarde.`);
+      } else {
+        c.lastSync = Date.now(); save(c);
+        lastMsg = '';
+        toast(added ? `🏦 ${added} lançamento(s) importado(s) dos bancos` : '🏦 Bancos em dia — nada novo');
+      }
     } catch (e) {
       console.error(e);
       lastMsg = 'Erro: ' + e.message;
