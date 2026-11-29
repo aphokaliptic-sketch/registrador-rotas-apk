@@ -12,7 +12,7 @@
  *   ALLOWED_ORIGIN        — (opcional) ex.: https://seuusuario.github.io — restringe quem pode chamar
  */
 const API = 'https://api.pluggy.ai';
-const ALLOWED = [/^\/items\/[\w-]+$/, /^\/accounts$/, /^\/transactions$/];
+const ALLOWED = [/^\/items\/[\w-]+$/, /^\/accounts$/, /^\/transactions$/, /^\/v2\/transactions$/];
 let cached = null; // { key, exp }
 
 async function apiKey(env) {

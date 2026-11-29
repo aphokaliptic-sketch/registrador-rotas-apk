@@ -46,12 +46,18 @@ const OF = (() => {
     if (!r.ok) throw new Error(`Pluggy respondeu ${r.status}: ${(await r.text()).slice(0, 160)}`);
     return r.json();
   }
+  // GET /v2/transactions — paginação por cursor: { results, next } (next = link com ?after=…, ou null)
   async function allTransactions(accountId, from) {
     const out = [];
-    for (let page = 1; page <= 40; page++) {
-      const res = await api(`/transactions?accountId=${encodeURIComponent(accountId)}&from=${from}&pageSize=500&page=${page}`);
+    let after = null;
+    for (let i = 0; i < 100; i++) {
+      let q = `/v2/transactions?accountId=${encodeURIComponent(accountId)}&dateFrom=${from}`;
+      if (after) q += `&after=${encodeURIComponent(after)}`;
+      const res = await api(q);
       out.push(...(res.results || []));
-      if (!res.totalPages || page >= res.totalPages) break;
+      if (!res.next) break;
+      after = new URL(res.next, 'https://api.pluggy.ai').searchParams.get('after');
+      if (!after) break;
     }
     return out;
   }
@@ -100,8 +106,10 @@ const OF = (() => {
 
   function toTx(t, account, item, bank) {
     // Pluggy: conta corrente → negativo é saída; cartão de crédito → positivo é compra
+    // "type" do Pluggy diz a direção do dinheiro (DEBIT = saiu, CREDIT = entrou).
+    // Sem ele, usa o sinal: conta corrente → negativo é saída; cartão → positivo é compra.
     const signed = account.type === 'CREDIT' ? -t.amount : t.amount;
-    const type = signed < 0 ? 'despesa' : 'receita';
+    const type = t.type === 'DEBIT' ? 'despesa' : t.type === 'CREDIT' ? 'receita' : (signed < 0 ? 'despesa' : 'receita');
     let desc = pretty(t.description || t.descriptionRaw) || 'Lançamento do banco';
     const cc = t.creditCardMetadata;
     if (cc && cc.totalInstallments > 1 && !/\d+\s*\/\s*\d+/.test(desc)) desc += ` (${cc.installmentNumber}/${cc.totalInstallments})`;
@@ -109,7 +117,7 @@ const OF = (() => {
       : /pix/i.test(t.description + ' ' + (t.paymentData?.paymentMethod || '') + ' ' + (t.category || '')) ? 'Pix'
       : /boleto/i.test(t.description) ? 'Boleto' : 'Débito';
     return {
-      id: 'of_' + t.id, type, amount: Math.round(Math.abs(signed) * 100) / 100, desc,
+      id: 'of_' + t.id, type, amount: Math.round(Math.abs(t.amount) * 100) / 100, desc,
       cat: guessCat(t, type), member: item.member || 'familia', date: (t.date || '').slice(0, 10), method,
       source: 'of', bank, account: account.name || account.marketingName || '', ofCategory: t.category || '',
     };
