@@ -11,6 +11,33 @@ const OF = (() => {
     const arr = Object.values(m).sort((a, b) => b.tx.date.localeCompare(a.tx.date)).slice(0, 300);
     try { localStorage.setItem(SKIP_KEY, JSON.stringify(Object.fromEntries(arr.map((x) => [x.tx.id, x])))); } catch { /* cheio */ }
   };
+  // Nomes/CPFs de vocês: digitados em Ajustes + titulares das contas conectadas (vindos do Pluggy).
+  // Ficam só neste aparelho (não vão para a sincronização da família).
+  function familyIds() {
+    const c = conf();
+    const names = [...(c.familyNames || '').split(','), ...(c.owners || [])]
+      .map((n) => norm(n).replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim())
+      .filter((n) => n.length >= 3);
+    // "ana angelica souza" → procura "ana angelica" (primeiro + segundo nome) para tolerar nomes cortados
+    const patterns = [...new Set(names.map((n) => n.split(' ').filter((w) => w.length >= 2).slice(0, 2).join(' ')))]
+      .filter((n) => n.length >= 3)
+      .map((n) => new RegExp(`(^|[^a-z])${n.replace(/ /g, '\\s+')}([^a-z]|$)`));
+    const docs = new Set((c.ownerDocs || []).map((d) => String(d).replace(/\D/g, '')).filter((d) => d.length >= 11));
+    return { patterns, docs };
+  }
+  function coupleMatchText(text, ids = familyIds()) {
+    const n = norm(text || '');
+    return ids.patterns.some((re) => re.test(n));
+  }
+  function coupleMatch(t, ids = familyIds()) {
+    const parts = [t.paymentData?.payer, t.paymentData?.receiver].filter(Boolean);
+    for (const p of parts) {
+      const doc = String(p.documentNumber?.value || '').replace(/\D/g, '');
+      if (doc && ids.docs.has(doc)) return true;
+    }
+    return coupleMatchText([t.description, t.descriptionRaw, ...parts.map((p) => p.name)].filter(Boolean).join(' | '), ids);
+  }
+
   function internalReason(t) {
     const cat = (t.category || '').toLowerCase();
     if (cat === 'credit card payment') return 'pagamento de fatura';
@@ -188,32 +215,55 @@ const OF = (() => {
     const from = c.lastSync
       ? new Date(c.lastSync - 10 * 864e5).toISOString().slice(0, 10)
       : (c.since || addMonths(todayISO(), -2));
-    let added = 0, skipped = 0;
+    let added = 0, skipped = 0, cleaned = 0;
     const skipMap = skippedMap();
+    const failed = [];
+    const isConfigError = (e) => e.temporary === undefined && !/Pluggy respondeu/.test(e.message);
     try {
-      const failed = [];
+      // Fase 1: contas de todos os bancos (descobre os titulares antes de classificar as transferências)
+      const work = [];
+      const owners = new Set(c.owners || []), docs = new Set(c.ownerDocs || []);
       for (const item of c.items) {
         let bank = item.label || 'Banco';
         try {
-        try { const it = await api(`/items/${encodeURIComponent(item.id)}`); bank = item.label || it.connector?.name || bank; } catch { /* segue com o rótulo */ }
-        const accs = (await api(`/accounts?itemId=${encodeURIComponent(item.id)}`)).results || [];
-        for (const acc of accs) {
-          const cd = acc.creditData || {};
-          put('acct', {
-            id: acc.id, bank, member: item.member || 'familia', name: acc.marketingName || acc.name || '', type: acc.type,
-            subtype: acc.subtype || '', number: String(acc.number || '').slice(-4), balance: Number(acc.balance) || 0,
-            creditLimit: cd.creditLimit ?? null, available: cd.availableCreditLimit ?? null,
-            dueDate: cd.balanceDueDate ? String(cd.balanceDueDate).slice(0, 10) : null,
-            closeDate: cd.balanceCloseDate ? String(cd.balanceCloseDate).slice(0, 10) : null,
-            minimumPayment: cd.minimumPayment ?? null, seenAt: Date.now(),
-          });
+          try { const it = await api(`/items/${encodeURIComponent(item.id)}`); bank = item.label || it.connector?.name || bank; } catch (e) { if (isConfigError(e)) throw e; }
+          const accs = (await api(`/accounts?itemId=${encodeURIComponent(item.id)}`)).results || [];
+          for (const acc of accs) {
+            if (acc.owner) owners.add(String(acc.owner).trim());
+            if (acc.taxNumber) docs.add(String(acc.taxNumber).replace(/\D/g, ''));
+            const cd = acc.creditData || {};
+            put('acct', {
+              id: acc.id, bank, member: item.member || 'familia', name: acc.marketingName || acc.name || '', type: acc.type,
+              subtype: acc.subtype || '', number: String(acc.number || '').slice(-4), balance: Number(acc.balance) || 0,
+              creditLimit: cd.creditLimit ?? null, available: cd.availableCreditLimit ?? null,
+              dueDate: cd.balanceDueDate ? String(cd.balanceDueDate).slice(0, 10) : null,
+              closeDate: cd.balanceCloseDate ? String(cd.balanceCloseDate).slice(0, 10) : null,
+              minimumPayment: cd.minimumPayment ?? null, seenAt: Date.now(),
+            });
+            work.push({ item, bank, acc });
+          }
+        } catch (e) {
+          if (isConfigError(e)) throw e;
+          console.error(bank, e); failed.push(bank);
+        }
+      }
+      c.owners = [...owners]; c.ownerDocs = [...docs]; save(c);
+      const ids = familyIds();
+
+      // Fase 2: transações
+      for (const { item, bank, acc } of work) {
+        if (failed.includes(bank)) continue;
+        try {
           for (const t of await allTransactions(acc.id, from)) {
             if (items['tx_of_' + t.id]) continue;          // já importado (ou excluído de propósito)
             if (!t.amount) continue;
             const tx = toTx(t, acc, item, bank);
             // pendentes mudam de id ao compensar: ficam só na lista de ignorados até compensar
             if (t.status === 'PENDING') { skipMap[tx.id] = { tx, reason: 'pendente no banco', pending: true }; skipped++; continue; }
-            const why = c.skipInternal && !(tx.type === 'receita' && incomeMatch(t)) ? internalReason(t) : null;
+            const forcedIncome = tx.type === 'receita' && incomeMatch(t);   // ex.: tudo que vem do BRB
+            const why = forcedIncome ? null
+              : coupleMatch(t, ids) ? 'transferência entre o casal'
+              : c.skipInternal ? internalReason(t) : null;
             if (why) {
               skipMap[tx.id] = { tx, reason: why }; skipped++;
               // pagamento de fatura saindo da conta: não é gasto novo, mas guardamos para o quadro dos cartões
@@ -226,12 +276,15 @@ const OF = (() => {
             put('tx', tx);
             added++;
           }
-        }
         } catch (e) {
-          if (e.temporary === undefined && !/Pluggy respondeu/.test(e.message)) throw e; // erro de configuração: para tudo
-          console.error(bank, e); failed.push(bank);
+          if (isConfigError(e)) throw e;
+          console.error(bank, e); if (!failed.includes(bank)) failed.push(bank);
         }
       }
+
+      // Limpeza: transferências entre o casal importadas antes desta regra (exceto as que você importou à mão)
+      cleaned = cleanupCouple(skipMap, ids);
+
       // retrato do dia: quanto há nas contas e quanto se deve nos cartões (para ver a tendência)
       const accts = list('acct').filter((a) => Date.now() - (a.seenAt || 0) < 3 * 864e5);
       put('snap', {
@@ -240,18 +293,19 @@ const OF = (() => {
         card: accts.filter((a) => a.type === 'CREDIT').reduce((s, a) => s + Math.max(0, a.balance), 0),
       });
       // os que já viraram lançamento saem da lista
-      for (const id of Object.keys(skipMap)) if (items['tx_' + id]) delete skipMap[id];
+      for (const id of Object.keys(skipMap)) if (items['tx_' + id] && !items['tx_' + id].deleted) delete skipMap[id];
       saveSkipped(skipMap);
       c.lastAdded = added;
+      const extra = cleaned ? ` · ${cleaned} transferência(s) entre vocês retirada(s)` : '';
       if (failed.length) {
         // não avança a data da última sincronização: na próxima, o período destes bancos é buscado de novo
         save(c);
         lastMsg = `Não consegui atualizar: ${failed.join(', ')} (Pluggy instável). Os outros bancos foram atualizados; tente "Sincronizar agora" de novo em alguns minutos.`;
-        toast(`🏦 ${added} importado(s). Falhou: ${failed.join(', ')}. Tente de novo mais tarde.`);
+        toast(`🏦 ${added} importado(s)${extra}. Falhou: ${failed.join(', ')}. Tente de novo mais tarde.`);
       } else {
         c.lastSync = Date.now(); save(c);
         lastMsg = '';
-        toast(added ? `🏦 ${added} lançamento(s) importado(s) dos bancos` : '🏦 Bancos em dia — nada novo');
+        toast((added ? `🏦 ${added} lançamento(s) importado(s) dos bancos` : '🏦 Bancos em dia — nada novo') + extra);
       }
     } catch (e) {
       console.error(e);
@@ -260,8 +314,25 @@ const OF = (() => {
     } finally {
       running = false; render();
     }
-    return { added, skipped };
+    return { added, skipped, cleaned };
   }
+
+  function cleanupCouple(skipMap, ids = familyIds()) {
+    if (!ids.patterns.length) return 0;
+    const keys = (conf().incomeKeys || '').split(',').map((k) => norm(k).trim()).filter((k) => k && !/^\d+$/.test(k));
+    let n = 0;
+    for (const t of list('tx')) {
+      if (t.source !== 'of' || t.forced) continue;
+      if (!coupleMatchText(t.desc, ids)) continue;
+      if (t.type === 'receita' && keys.some((k) => norm(t.desc).includes(k))) continue;  // ex.: veio do BRB
+      if (t.type === 'receita' && t.cat === 'salario' && get('cat', 'salario')) continue; // marcado como salário (BRB)
+      skipMap[t.id] = { tx: { ...t }, reason: 'transferência entre o casal' };
+      remove('tx', t.id);
+      n++;
+    }
+    return n;
+  }
+
 
   function learn(oldTx, newCat) {
     if (!oldTx || oldTx.source !== 'of' || oldTx.cat === newCat) return;
@@ -290,7 +361,7 @@ const OF = (() => {
   }
 
   function skippedHtml() {
-    const list = Object.values(skippedMap()).filter((x) => !items['tx_' + x.tx.id]).sort((a, b) => b.tx.date.localeCompare(a.tx.date));
+    const list = Object.values(skippedMap()).filter((x) => !get('tx', x.tx.id)).sort((a, b) => b.tx.date.localeCompare(a.tx.date));
     if (!list.length) return '';
     return `<details class="skipped"><summary class="small">🔎 Ignorados na importação (${list.length}): toque para conferir</summary>
       <p class="small">Movimentações que o app deixou de fora para não contar em dobro. Se alguma for gasto ou receita de verdade, toque em <b>Importar</b>.</p>
@@ -349,6 +420,10 @@ const OF = (() => {
       <input id="ofIncome" value="${esc(c.incomeKeys || '')}" placeholder="portabilidade, salário, BRB">
     </label>
     <p class="small">Use para dinheiro que vem de uma conta <b>que não está conectada</b>, como o salário por portabilidade. Mesmo sendo do seu CPF, ele entra como receita (Salário).</p>
+    <label>Nomes de vocês dois (transferências entre vocês não contam)
+      <input id="ofNames" value="${esc(c.familyNames || '')}" placeholder="Ex.: Willian Santiago, Ana Angélica">
+    </label>
+    <p class="small">Pix/TED entre as contas de vocês não é receita nem despesa: o dinheiro só mudou de bolso. ${(c.owners || []).length ? `Titulares encontrados nos bancos: <b>${(c.owners || []).map(esc).join(', ')}</b>.` : 'Os titulares das contas também são reconhecidos automaticamente na próxima sincronização.'} Exceção: entradas da lista acima (ex.: BRB).</p>
     <div>
     </div>
     <div class="inline">
@@ -369,7 +444,7 @@ const OF = (() => {
       c.mode = $('#ofMode').value;
       c.proxyUrl = $('#ofProxyUrl').value.trim(); c.proxyToken = $('#ofProxyToken').value.trim();
       c.clientId = $('#ofClientId').value.trim(); c.clientSecret = $('#ofClientSecret').value.trim();
-      c.since = $('#ofSince').value; c.skipInternal = $('#ofSkip').checked; c.incomeKeys = $('#ofIncome').value;
+      c.since = $('#ofSince').value; c.skipInternal = $('#ofSkip').checked; c.incomeKeys = $('#ofIncome').value; c.familyNames = $('#ofNames').value;
       $$('[data-of-label]').forEach((el) => c.items[+el.dataset.ofLabel].label = el.value.trim());
       $$('[data-of-member]').forEach((el) => c.items[+el.dataset.ofMember].member = el.value);
       apiKeyCache = null; save(c); return c;
@@ -382,11 +457,15 @@ const OF = (() => {
       c.items.push({ id, label: f.get('label').trim(), member: f.get('member') }); save(c); render();
     };
     $$('[data-of-del]').forEach((b) => b.onclick = () => { const c = read(); c.items.splice(+b.dataset.ofDel, 1); save(c); render(); });
-    $('#ofSave').onclick = () => { read(); toast('Configuração salva.'); render(); };
+    $('#ofSave').onclick = () => {
+      read();
+      const m = skippedMap(); const n = cleanupCouple(m); saveSkipped(m);
+      toast(n ? `Configuração salva · ${n} transferência(s) entre vocês retirada(s)` : 'Configuração salva.'); render();
+    };
     $('#ofSyncNow').onclick = () => { read(); sync(); };
     $$('[data-of-import]').forEach((b) => b.onclick = () => {
       const m = skippedMap(), x = m[b.dataset.ofImport]; if (!x) return;
-      put('tx', x.tx); delete m[x.tx.id]; saveSkipped(m);
+      put('tx', { ...x.tx, forced: true }); delete m[x.tx.id]; saveSkipped(m);
       toast(`Importado: ${x.tx.desc} (${money(x.tx.amount)})`); render();
     });
     $('#ofReset').onclick = () => {
