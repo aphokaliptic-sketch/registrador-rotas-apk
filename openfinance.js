@@ -142,6 +142,7 @@ const OF = (() => {
     ['pharmacy', 'saude'], ['dentist', 'saude'], ['hospital', 'saude'], ['optometry', 'saude'], ['health', 'saude'], ['gym', 'saude'], ['wellness', 'saude'],
     ['pet', 'pets'], ['kids', 'filhos'], ['toys', 'filhos'],
     ['school', 'educacao'], ['university', 'educacao'], ['course', 'educacao'], ['bookstore', 'educacao'], ['education', 'educacao'],
+    ['interest', 'juros'], ['bank fees', 'juros'], ['taxes', 'juros'], ['loans', 'emprestimo'], ['financing', 'emprestimo'],
     ['travel', 'lazer'], ['airport', 'lazer'], ['accomodation', 'lazer'], ['accommodation', 'lazer'], ['cinema', 'lazer'], ['sporting', 'lazer'], ['museum', 'lazer'], ['leisure', 'lazer'],
     ['houseware', 'compras'], ['clothing', 'compras'], ['electronics', 'compras'], ['online shopping', 'compras'], ['shopping', 'compras'],
   ];

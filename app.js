@@ -62,10 +62,12 @@ const DEFAULT_CATS = [
   ['pets', 'Pets', '🐾', 'despesa', ['racao', 'pet', 'veterinario', 'banho']],
   ['assinaturas', 'Assinaturas', '📺', 'despesa', ['netflix', 'spotify', 'streaming', 'assinatura', 'prime', 'disney', 'globoplay', 'max']],
   ['fatura', 'Fatura do cartão', '💳', 'despesa', ['fatura']],
+  ['juros', 'Juros e taxas', '🧾', 'despesa', ['juros', 'taxa', 'tarifa', 'iof', 'encargo', 'encargos', 'multa', 'anuidade']],
   ['outros', 'Outros', '📦', 'despesa', []],
   ['salario', 'Salário', '💰', 'receita', ['salario', 'holerite', 'vencimentos', 'proventos']],
   ['extra', 'Renda extra', '🪙', 'receita', ['extra', 'freela', 'venda', 'bico', 'comissao']],
   ['invest', 'Rendimentos', '📈', 'receita', ['rendimento', 'dividendo', 'juros', 'cdb', 'tesouro']],
+  ['emprestimo', 'Empréstimo recebido', '🏦', 'receita', ['emprestimo', 'refinanciamento', 'consignado', 'credito pessoal']],
   ['outras_rec', 'Outras receitas', '➕', 'receita', ['reembolso', 'presente', 'pix recebido']],
 ].map(([id, name, icon, type, keys]) => ({ id, name, icon, type, keys, budget: 0 }));
 // cores antigas (versão colorida) → tons do tema preto e branco
