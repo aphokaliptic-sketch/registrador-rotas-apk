@@ -63,7 +63,7 @@ const DEFAULT_CATS = [
   ['assinaturas', 'Assinaturas', '📺', 'despesa', ['netflix', 'spotify', 'streaming', 'assinatura', 'prime', 'disney', 'globoplay', 'max']],
   ['fatura', 'Fatura do cartão', '💳', 'despesa', ['fatura']],
   ['outros', 'Outros', '📦', 'despesa', []],
-  ['salario', 'Salário', '💰', 'receita', ['salario', 'pagamento', 'holerite']],
+  ['salario', 'Salário', '💰', 'receita', ['salario', 'holerite', 'vencimentos', 'proventos']],
   ['extra', 'Renda extra', '🪙', 'receita', ['extra', 'freela', 'venda', 'bico', 'comissao']],
   ['invest', 'Rendimentos', '📈', 'receita', ['rendimento', 'dividendo', 'juros', 'cdb', 'tesouro']],
   ['outras_rec', 'Outras receitas', '➕', 'receita', ['reembolso', 'presente', 'pix recebido']],
@@ -81,6 +81,8 @@ function seedDefaults() {
   for (const c of DEFAULT_CATS) if (!items['cat_' + c.id]) items['cat_' + c.id] = { kind: 'cat', ...c, updatedAt: 0 };
 }
 seedDefaults();
+// "pagamento" não indica salário (ex.: "Pagamento com saldo" do cartão) — remove de instalações antigas
+if (items.cat_salario?.keys?.includes('pagamento')) items.cat_salario.keys = items.cat_salario.keys.filter((k) => k !== 'pagamento');
 
 function persist() { try { localStorage.setItem(STORE_KEY, JSON.stringify(items)); } catch (e) { console.warn(e); } }
 const list = (kind) => Object.values(items).filter((i) => i.kind === kind && !i.deleted);

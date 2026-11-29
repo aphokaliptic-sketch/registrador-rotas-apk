@@ -148,6 +148,9 @@ const OF = (() => {
   // Movimentações que não são gasto nem renda de verdade (evitam contar em dobro)
   const INTERNAL_CATS = ['same person transfer', 'credit card payment', 'investments'];
   const INTERNAL_DESC = /(pagamento|pgto|pag)\.?\s*(de\s*)?fatura|aplica[cç][aã]o|resgate|transf.*mesma titularidade/i;
+  const REFUND_DESC = /estorno|reembolso|devolu[cç][aã]o|cancelamento de compra|chargeback/i;
+  const cardCreditReason = (desc) => REFUND_DESC.test(desc || '') ? null
+    : CARD_PAYMENT_DESC.test(desc || '') ? 'pagamento de fatura' : 'crédito no cartão (ajuste, não é renda)';
   const CARD_PAYMENT_DESC = /inclus[aã]o de pagamento|pagamento (recebido|efetuado|ciclo)|pgto\.? (recebido|cart)|pagamento de cart[aã]o|credito de pagamento/i;
 
   const ruleKey = (desc) => norm(desc).replace(/[\d*#/.\-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -284,9 +287,11 @@ const OF = (() => {
                 continue;
               }
             }
-            // lado do cartão: o crédito do pagamento da fatura não é receita
-            if (acc.type === 'CREDIT' && tx.type === 'receita' && c.skipInternal && CARD_PAYMENT_DESC.test(t.description || '')) {
-              skipMap[tx.id] = { tx, reason: 'pagamento de fatura' }; skipped++; continue;
+            // lado do cartão: entrada no cartão NÃO é renda (pagamento da fatura, ajuste, renegociação, crédito de atraso).
+            // Só estorno/reembolso de compra fica, como "Outras receitas".
+            if (acc.type === 'CREDIT' && tx.type === 'receita' && c.skipInternal) {
+              const reason = cardCreditReason(t.description);
+              if (reason) { skipMap[tx.id] = { tx, reason }; skipped++; continue; }
             }
             const forcedIncome = tx.type === 'receita' && incomeMatch(t);   // ex.: tudo que vem do BRB
             const internal = c.skipInternal ? internalReason(t) : null;
@@ -324,7 +329,7 @@ const OF = (() => {
       }
 
       // Limpeza: transferências entre o casal importadas antes desta regra (exceto as que você importou à mão)
-      cleaned = cleanupCouple(skipMap, ids);
+      cleaned = cleanupCouple(skipMap, ids) + cleanupCardCredits(skipMap);
 
       // retrato do dia: quanto há nas contas e quanto se deve nos cartões (para ver a tendência)
       const accts = list('acct').filter((a) => Date.now() - (a.seenAt || 0) < 3 * 864e5);
@@ -356,6 +361,19 @@ const OF = (() => {
       running = false; render();
     }
     return { added, skipped, cleaned };
+  }
+
+  // Entradas antigas vindas do cartão de crédito (método "Crédito"), importadas antes desta regra
+  function cleanupCardCredits(skipMap) {
+    if (!conf().skipInternal) return 0;
+    let n = 0;
+    for (const t of list('tx')) {
+      if (t.source !== 'of' || t.forced || t.type !== 'receita' || t.method !== 'Crédito') continue;
+      const reason = cardCreditReason(t.desc);
+      if (!reason) continue;
+      skipMap[t.id] = { tx: { ...t }, reason }; remove('tx', t.id); n++;
+    }
+    return n;
   }
 
   function cleanupCouple(skipMap, ids = familyIds()) {
@@ -588,10 +606,11 @@ const OF = (() => {
     </section>`;
   }
 
-  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, cardsHtml, skippedItems, skippedRows, _toTx: toTx };
+  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, cardsHtml, skippedItems, skippedRows, _toTx: toTx, _skipped: skippedMap, _saveSkipped: saveSkipped, _cleanCards: cleanupCardCredits };
 })();
 
 window.OF = OF;
+try { const m = OF._skipped(); if (OF._cleanCards(m)) OF._saveSkipped(m); } catch (e) { console.error(e); }
 render();
 setTimeout(OF.auto, 1500);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') OF.auto(); });
