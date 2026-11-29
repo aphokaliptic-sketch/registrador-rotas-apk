@@ -44,9 +44,9 @@ const STORE_KEY = 'nossocaixa.v1';
 const CONF_KEY = 'nossocaixa.sync';
 
 const DEFAULT_MEMBERS = [
-  { id: 'eu', name: 'Eu', color: '#0f766e' },
-  { id: 'esposa', name: 'Esposa', color: '#db2777' },
-  { id: 'familia', name: 'Família', color: '#6366f1' },
+  { id: 'eu', name: 'Eu', color: '#fafafa' },
+  { id: 'esposa', name: 'Esposa', color: '#9a9a9a' },
+  { id: 'familia', name: 'Família', color: '#555555' },
 ];
 const DEFAULT_CATS = [
   ['mercado', 'Mercado', '🛒', 'despesa', ['mercado', 'supermercado', 'feira', 'padaria', 'acougue', 'hortifruti', 'atacadao', 'assai']],
@@ -64,11 +64,13 @@ const DEFAULT_CATS = [
   ['fatura', 'Fatura do cartão', '💳', 'despesa', ['fatura']],
   ['outros', 'Outros', '📦', 'despesa', []],
   ['salario', 'Salário', '💰', 'receita', ['salario', 'pagamento', 'holerite']],
-  ['extra', 'Renda extra', '💵', 'receita', ['extra', 'freela', 'venda', 'bico', 'comissao']],
+  ['extra', 'Renda extra', '🪙', 'receita', ['extra', 'freela', 'venda', 'bico', 'comissao']],
   ['invest', 'Rendimentos', '📈', 'receita', ['rendimento', 'dividendo', 'juros', 'cdb', 'tesouro']],
   ['outras_rec', 'Outras receitas', '➕', 'receita', ['reembolso', 'presente', 'pix recebido']],
 ].map(([id, name, icon, type, keys]) => ({ id, name, icon, type, keys, budget: 0 }));
-const PALETTE = ['#0f766e', '#ea580c', '#2563eb', '#db2777', '#65a30d', '#9333ea', '#ca8a04', '#0891b2', '#dc2626', '#4f46e5', '#059669', '#d97706', '#64748b'];
+// cores antigas (versão colorida) → tons do tema preto e branco
+const OLD_COLORS = { '#0f766e': '#fafafa', '#db2777': '#9a9a9a', '#6366f1': '#555555' };
+const mono = (m) => (m && OLD_COLORS[(m.color || '').toLowerCase()] ? { ...m, color: OLD_COLORS[m.color.toLowerCase()] } : m);
 
 let items = {};
 try { items = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { items = {}; }
@@ -104,10 +106,10 @@ function mergeRemote(it) {
   return false;
 }
 
-const members = () => list('member').sort((a, b) => DEFAULT_MEMBERS.findIndex((m) => m.id === a.id) - DEFAULT_MEMBERS.findIndex((m) => m.id === b.id));
+const members = () => list('member').map(mono).sort((a, b) => DEFAULT_MEMBERS.findIndex((m) => m.id === a.id) - DEFAULT_MEMBERS.findIndex((m) => m.id === b.id));
 const cats = (type) => list('cat').filter((c) => !type || c.type === type);
 const catOf = (id) => get('cat', id) || { name: 'Sem categoria', icon: '❔', type: 'despesa' };
-const memberOf = (id) => get('member', id) || { name: '—', color: '#94a3b8' };
+const memberOf = (id) => mono(get('member', id)) || { name: '—', color: '#6b6b6b' };
 const txOfMonth = (ym) => list('tx').filter((t) => monthOf(t.date) === ym);
 // Cartão de crédito, sem contar duas vezes:
 //  • a COMPRA no cartão entra nas categorias, no orçamento e em "quem gastou" (com o que vocês gastam);
@@ -157,7 +159,7 @@ function removeDupes() {
 const Sync = {
   db: null, ref: null, unsub: null, on: false,
   conf() { try { return JSON.parse(localStorage.getItem(CONF_KEY) || 'null'); } catch { return null; } },
-  badge(text, on) { const b = $('#syncBadge'); b.textContent = '● ' + text; b.classList.toggle('on', !!on); },
+  badge(text, on) { const b = $('#syncBadge'); b.textContent = text; b.title = 'Sincronização: ' + text; b.classList.toggle('on', !!on); },
   async loadSdk() {
     const v = '10.12.2';
     for (const m of ['app', 'auth', 'firestore']) {
@@ -273,21 +275,38 @@ let month = monthOf(todayISO());
 let filter = { q: '', member: '', cat: '', kind: '' };   // kind: '' | in | out | card | skip
 
 // ---------- telas ----------
+const VIEWS = { home: () => viewHome(), tx: () => viewTx(), budget: () => viewBudget(), goals: () => viewGoals(), settings: () => viewSettings(), me: () => (window.Game ? Game.viewMe() : '') };
 function render() {
+  if (!VIEWS[tab]) tab = 'home';
   $('#monthLabel').textContent = monthName(month);
-  $$('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  $('#fab').hidden = tab === 'settings';
+  $$('.tabbar [data-tab], .side-nav [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab && !b.dataset.anchor));
   const v = $('#view');
-  v.innerHTML = ({ home: viewHome, tx: viewTx, budget: viewBudget, goals: viewGoals, settings: viewSettings })[tab]();
+  v.innerHTML = VIEWS[tab]();
   bindView(v);
+  if (window.Game) {
+    const st = Game.state();
+    const chip = $('#streakChip');
+    chip.innerHTML = `<svg><use href="#i-flame"/></svg>${st.streak}`;
+    chip.classList.toggle('cold', st.streak < 2);
+    $('#sideLevel').innerHTML = Game.levelPill(st);
+    $$('[data-go-tab]', $('#sideLevel')).forEach((b) => b.onclick = () => go('me'));
+    Game.celebrate(st);
+  }
 }
+function go(t, anchor) {
+  tab = t; closeMenu(); render(); window.scrollTo(0, 0);
+  if (anchor) setTimeout(() => $('#' + anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}
+function openMenu() { document.body.classList.add('menu-open'); $('#scrim').hidden = false; }
+function closeMenu() { document.body.classList.remove('menu-open'); $('#scrim').hidden = true; }
 
 function txRow(t) {
   const c = catOf(t.cat), m = memberOf(t.member);
+  const via = t.source === 'of' ? esc(t.bank || 'Banco') : esc(t.method || '');
   return `<li class="tx" data-edit="${t.id}">
     <div class="ico">${c.icon}</div>
     <div class="info"><b>${esc(t.desc || c.name)}</b>
-      <small><span class="dot" style="background:${m.color}"></span>${esc(m.name)} · ${esc(c.name)} · ${t.source === 'of' ? '🏦 ' + esc(t.bank || 'Banco') : esc(t.method || '')}</small></div>
+      <small><span class="dot" style="background:${m.color}"></span>${esc(m.name)} · ${esc(c.name)} · ${via}${isCardBuy(t) ? ' · cartão' : ''}</small></div>
     <div class="val ${t.type === 'receita' ? 'in' : 'out'}">${t.type === 'receita' ? '+' : '−'}${money(t.amount)}</div>
   </li>`;
 }
@@ -298,14 +317,16 @@ function viewHome() {
   const prev = totals(txOfMonth(shiftMonth(month, -1)));
   const exp = spendOf(txs);
   const spent = exp.reduce((s, t) => s + t.amount, 0);
+  const G = window.Game;
+  const st = G ? G.state() : null;
+  const sc = G ? G.score() : null;
+  const ch = G ? G.challenge() : null;
 
-  // por categoria
+  // por categoria (inclui compras no cartão; sem a fatura)
   const byCat = {};
   for (const t of exp) byCat[t.cat] = (byCat[t.cat] || 0) + t.amount;
   const catRows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
-  let acc = 0;
-  const stops = catRows.map(([, v], i) => { const a = acc; acc += v / spent * 360; return `${PALETTE[i % PALETTE.length]} ${a}deg ${acc}deg`; });
-  const donut = spent ? `conic-gradient(${stops.join(',')})` : 'var(--line)';
+  const maxCat = catRows[0] ? catRows[0][1] : 0;
 
   // por pessoa
   const byMem = {};
@@ -317,56 +338,69 @@ function viewHome() {
   const budTotal = budgeted.reduce((s, c) => s + c.budget, 0);
   const budSpent = budgeted.reduce((s, c) => s + (byCat[c.id] || 0), 0);
 
-  // insights
+  // resumo
   const ins = [];
   const isCur = month === monthOf(todayISO());
   if (isCur && out > 0) {
     const day = new Date().getDate(), days = new Date(+month.slice(0, 4), +month.slice(5), 0).getDate();
-    const proj = out / day * days;
-    ins.push(['📅', `No ritmo atual, os gastos do mês devem fechar em <b>${money(proj)}</b>.`]);
+    ins.push(['📅', `No ritmo atual, as saídas do mês devem fechar em <b>${money(out / day * days)}</b>.`]);
   }
   if (prev.out > 0 && out > 0) {
     const diff = (out - prev.out) / prev.out * 100;
-    ins.push([diff > 0 ? '📈' : '📉', `Vocês gastaram <b>${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'a mais' : 'a menos'}</b> que no mês passado (${money(prev.out)}).`]);
+    ins.push([diff > 0 ? '📈' : '📉', `Saíram <b>${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'a mais' : 'a menos'}</b> que no mês passado (${money(prev.out)}).`]);
   }
   if (catRows[0]) ins.push(['🏷️', `Maior gasto: <b>${esc(catOf(catRows[0][0]).name)}</b> com ${money(catRows[0][1])} (${(catRows[0][1] / spent * 100).toFixed(0)}%).`]);
   for (const c of budgeted) {
-    const s = byCat[c.id] || 0;
-    if (s > c.budget) ins.push(['🚨', `<b>${esc(c.name)}</b> estourou o orçamento em ${money(s - c.budget)}.`]);
-    else if (s > c.budget * 0.8) ins.push(['⚠️', `<b>${esc(c.name)}</b> já usou ${(s / c.budget * 100).toFixed(0)}% do orçamento.`]);
+    const v = byCat[c.id] || 0;
+    if (v > c.budget) ins.push(['🚨', `<b>${esc(c.name)}</b> estourou o orçamento em ${money(v - c.budget)}.`]);
+    else if (v > c.budget * 0.8) ins.push(['⚠️', `<b>${esc(c.name)}</b> já usou ${(v / c.budget * 100).toFixed(0)}% do orçamento.`]);
   }
-  if (inc > 0 && bal > 0) ins.push(['🐷', `Sobraram ${money(bal)} — ${(bal / inc * 100).toFixed(0)}% da renda. Que tal mandar uma parte para uma meta?`]);
-  if (inc > 0 && bal < 0) ins.push(['❗', `As despesas passaram a renda em ${money(-bal)} neste mês.`]);
+  if (inc > 0 && bal > 0) ins.push(['🐷', `Sobraram ${money(bal)}, ${(bal / inc * 100).toFixed(0)}% da renda. Que tal mandar uma parte para uma meta?`]);
+  if (inc > 0 && bal < 0) ins.push(['❗', `As saídas passaram as entradas em ${money(-bal)} neste mês.`]);
 
   return `
   ${dupesBanner()}
-  <section class="card hero">
-    <h3>Saldo da família em ${esc(monthName(month))}</h3>
-    <div class="big">${money(bal)}</div>
-    <div class="sub"><div>Receitas<b>${money(inc)}</b></div><div>Saídas<b>${money(out)}</b></div></div>
-    <p class="hero-note">Saídas = o que saiu das contas (Pix, débito, boletos e faturas pagas).${card ? ` Compras no cartão no mês: <b>${money(card)}</b> (aparecem nas categorias; no saldo conta a fatura paga).` : ''}</p>
-  </section>
+  ${G ? G.homeTop(st) : ''}
+  ${G ? G.storiesHtml(st, ch) : ''}
 
-  ${window.OF ? OF.cardsHtml(month) : ''}
+  <section class="card hero">
+    <div class="hero-top">
+      <div>
+        <h3>Saldo de ${esc(monthName(month))}</h3>
+        <div class="big">${money(bal)}</div>
+      </div>
+      ${sc ? `<button class="ring-score" style="--p:${sc.value}" data-go-tab="me" aria-label="Nota de saúde financeira"><span>${sc.value}<small>${esc(sc.label)}</small></span></button>` : ''}
+    </div>
+    <div class="flows">
+      <div class="flow"><small><svg><use href="#i-up"/></svg>Entradas</small><b>${money(inc)}</b></div>
+      <div class="flow"><small><svg><use href="#i-down"/></svg>Saídas</small><b>${money(out)}</b></div>
+    </div>
+    <p class="hero-note">Saídas = o que saiu das contas (Pix, débito, boletos e faturas pagas).${card ? ` Compras no cartão: <b>${money(card)}</b> (entram nas categorias; no saldo conta a fatura paga).` : ''}</p>
+  </section>
 
   <section>
     <form class="quick" id="quickForm">
-      <input id="quickInput" placeholder="Digite: mercado 235,90 crédito esposa" autocomplete="off" enterkeyhint="send">
-      <button class="primary">Lançar</button>
+      <input id="quickInput" placeholder="mercado 235,90 crédito esposa" autocomplete="off" enterkeyhint="send" aria-label="Lançamento rápido">
+      <button aria-label="Lançar"><svg><use href="#i-up"/></svg></button>
     </form>
-    <p class="hint">Lançamento rápido: valor + o que foi + (opcional) forma de pagamento, quem, "ontem", "3x".</p>
+    <p class="hint">Escreva valor + o que foi. Opcional: forma de pagamento, quem, "ontem", "3x", "recebi".</p>
   </section>
+
+  ${G ? G.challengeHtml(ch) : ''}
+
+  <div id="cardsAnchor"></div>
+  ${window.OF ? OF.cardsHtml(month) : ''}
 
   ${window.OF ? OF.homeHtml() : ''}
 
-  ${ins.length ? `<section class="card"><h3>Resumo do mês</h3>${ins.map(([i, t]) => `<div class="insight"><span>${i}</span><span>${t}</span></div>`).join('')}</section>` : ''}
-
   <section class="card">
-    <h3>Com o que vocês gastaram${card ? ' (inclui compras no cartão)' : ''}</h3>
-    ${spent ? `<div class="donut-wrap"><div class="donut" style="background:${donut}"></div>
-      <div class="legend">${catRows.slice(0, 8).map(([id, v], i) => `<div><i style="background:${PALETTE[i % PALETTE.length]}"></i><span>${catOf(id).icon} ${esc(catOf(id).name)}</span><span>${money(v)}</span></div>`).join('')}</div></div>`
-      : '<div class="empty">Nenhuma despesa neste mês ainda.</div>'}
+    <h3>Com o que vocês gastaram${card ? ' · inclui cartão' : ''}<button class="more" data-go-tab="tx">Ver tudo</button></h3>
+    ${spent ? `<div class="catbars">${catRows.slice(0, 7).map(([id, v]) => `<div class="catbar"><div class="ico">${catOf(id).icon}</div>
+        <div class="lbl"><span>${esc(catOf(id).name)}</span><div class="bar"><div style="width:${v / maxCat * 100}%"></div></div></div><b>${money(v)}</b></div>`).join('')}</div>`
+      : '<div class="empty">Nenhum gasto neste mês ainda.</div>'}
   </section>
+
+  ${ins.length ? `<section class="card"><h3>Resumo do mês</h3>${ins.map(([i, t]) => `<div class="insight"><span>${i}</span><span>${t}</span></div>`).join('')}</section>` : ''}
 
   <section class="card">
     <h3>Quem gastou</h3>
@@ -375,12 +409,14 @@ function viewHome() {
       : '<div class="empty">—</div>'}
   </section>
 
-  ${budTotal ? `<section class="card"><h3>Orçamento do mês</h3>${budgetBar('Categorias com limite', budSpent, budTotal)}</section>` : ''}
+  ${budTotal ? `<section class="card"><h3>Orçamento do mês<button class="more" data-go-tab="budget">Ajustar</button></h3>${budgetBar('Categorias com limite', budSpent, budTotal)}</section>` : ''}
 
   <section class="card">
-    <h3>Últimos lançamentos</h3>
-    ${txs.length ? `<ul class="tx-list">${txs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt).slice(0, 6).map(txRow).join('')}</ul>` : '<div class="empty">Toque em + para lançar o primeiro gasto.</div>'}
-  </section>`;
+    <h3>Últimos lançamentos<button class="more" data-go-tab="tx">Extrato</button></h3>
+    ${txs.length ? `<ul class="tx-list">${txs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt).slice(0, 6).map(txRow).join('')}</ul>` : '<div class="empty">Toque no + para lançar o primeiro gasto.</div>'}
+  </section>
+
+  ${G ? G.tipHtml() : ''}`;
 }
 
 function budgetBar(label, spent, limit, icon = '') {
@@ -552,6 +588,15 @@ function viewSettings() {
 // ---------- eventos ----------
 function bindView(v) {
   if (window.OF) OF.bind(v);
+  $$('[data-go-tab]', v).forEach((b) => b.onclick = () => go(b.dataset.goTab));
+  $$('[data-story]', v).forEach((b) => b.onclick = () => {
+    const k = b.dataset.story;
+    if (k === 'challenge') $('#challengeCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    else if (k === 'cards') { if (list('acct').length) $('#cardsAnchor')?.scrollIntoView({ behavior: 'smooth' }); else go('settings', 'ofCard'); }
+    else if (k === 'tip') $('#tipCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    else if (k === 'skip') { filter.kind = 'skip'; go('tx'); }
+    else go(k);
+  });
   const dd = $('#dedupe', v);
   if (dd) dd.onclick = () => {
     const extra = findDupes().reduce((s, x) => s + x.length - 1, 0);
@@ -751,7 +796,18 @@ form.onsubmit = (e) => {
 };
 
 // ---------- navegação ----------
-$$('.tabbar button').forEach((b) => b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
+$$('.tabbar [data-tab]').forEach((b) => b.onclick = () => go(b.dataset.tab));
+$$('.side-nav [data-tab]').forEach((b) => b.onclick = () => go(b.dataset.tab, b.dataset.anchor));
+$$('.side-nav [data-new]').forEach((b) => b.onclick = () => { closeMenu(); openTx(null); });
+$('#streakChip').onclick = () => go('me');
+$('#menuBtn').onclick = openMenu;
+$('#sideClose').onclick = closeMenu;
+$('#scrim').onclick = closeMenu;
+try { if (localStorage.getItem('nossocaixa.sideMini') === '1') document.body.classList.add('side-mini'); } catch { /* */ }
+$('#sideCollapse').onclick = () => {
+  const mini = document.body.classList.toggle('side-mini');
+  try { localStorage.setItem('nossocaixa.sideMini', mini ? '1' : '0'); } catch { /* */ }
+};
 $('#prevMonth').onclick = () => { month = shiftMonth(month, -1); render(); };
 $('#nextMonth').onclick = () => { month = shiftMonth(month, 1); render(); };
 $('#fab').onclick = () => openTx(null);
@@ -759,5 +815,6 @@ window.addEventListener('online', () => { if (!Sync.on) Sync.start(); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
+if (window.Game) Game.recordVisit();
 render();
 Sync.start();

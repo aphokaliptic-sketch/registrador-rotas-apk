@@ -16,6 +16,18 @@ App de finanças para o casal controlar os gastos **em uma conta só**. É um PW
 - Filtros e busca nos lançamentos, categorias personalizáveis, nomes e cores das pessoas.
 - **Backup**: exportar e importar em JSON e exportar planilha CSV (abre no Excel ou no Google Sheets).
 
+## Visual e gamificação
+
+- **Preto e branco**: fundo preto, destaque em branco, cinzas para hierarquia. Uma cor quente só para o fogo da sequência e o XP; vermelho só para alertas.
+- **Navegação no estilo Instagram**: barra inferior (Início · Extrato · **+** · Metas · Perfil) e menu lateral pelo ☰. No computador, o menu fica fixo à esquerda e pode ser recolhido.
+- **Gamificação de hábitos saudáveis** (nunca de gastar):
+  - **Sequência de dias** usando o app, com 1 dia de folga sem perder a sequência;
+  - **XP e níveis**, de Iniciante a Lenda;
+  - **12 conquistas**, como Mês no azul, Planejador e Cartão sob controle;
+  - **Desafio da semana** automático: gastar 15% menos na categoria que mais pesa;
+  - **Nota de saúde financeira** de 0 a 100, explicada no Perfil;
+  - **Dica do dia** de educação financeira.
+
 ## Como publicar (gratuito, com GitHub Pages)
 
 1. No GitHub, vá em **Settings → Pages**.
@@ -101,8 +113,9 @@ Depois disso, o app busca as novidades sozinho sempre que é aberto (no máximo 
 | Arquivo | Função |
 |---|---|
 | `index.html` | Telas e formulário de lançamento |
-| `styles.css` | Visual (tema claro/escuro automático) |
-| `app.js` | Lógica, lançamento rápido e sincronização |
+| `styles.css` | Visual preto e branco, menu lateral e barra inferior no estilo Instagram |
+| `app.js` | Lógica, lançamento rápido, telas e sincronização |
+| `game.js` | Gamificação: sequência, níveis, conquistas, desafio semanal, nota de saúde financeira |
 | `openfinance.js` | Importação dos bancos via Pluggy |
 | `openfinance-worker/` | Intermediário (Cloudflare Worker) que guarda a chave do Pluggy |
 | `sw.js` | Funcionamento offline |

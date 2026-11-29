@@ -3,49 +3,103 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
   <meta name="description" content="Orçamento da família: controle de gastos do casal em uma conta só.">
   <title>Nosso Caixa</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="icon.svg" alt="" width="28" height="28">
-      <span>Nosso Caixa</span>
+  <!-- Ícones (SVG de linha, herdam a cor do texto) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9v12h13V9"/><path d="M10 21v-6h4v6"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="6"/><path d="M12 8v8M8 12h8"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.6-4 4.6-6 8-6s6.4 2 8 6"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+      <symbol id="i-pie" viewBox="0 0 24 24"><path d="M12 3v9h9"/><path d="M20.5 15.5A9 9 0 1 1 8.5 3.7"/></symbol>
+      <symbol id="i-card" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></symbol>
+      <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 9.5 12 4l9 5.5"/><path d="M5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20.5h18"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M3.8 7.2l2.6 1.5M17.6 15.3l2.6 1.5M3.8 16.8l2.6-1.5M17.6 8.7l2.6-1.5"/></symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H4.5A3.5 3.5 0 0 0 8 10M16 6h3.5A3.5 3.5 0 0 1 16 10M12 13v4M9 21h6M10 17h4"/></symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2.5c1.2 4.2 5.5 5.6 5.5 11a5.5 5.5 0 0 1-11 0c0-2.4 1.2-4 2.4-5 .3 2.1 1.4 3.2 2.6 3.7C10.8 9.4 10.6 6 12 2.5z"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.6 9.6 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-3.1 3.7M6.6 6.6A16 16 0 0 0 3 12s4 6 9 6a9 9 0 0 0 4.3-1.1"/></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app">
+    <!-- Menu lateral: gaveta no celular, barra recolhível no computador -->
+    <aside class="sidebar" id="sidebar" aria-label="Menu">
+      <div class="side-head">
+        <span class="wordmark">caixa<i>.</i></span>
+        <button class="icon-btn side-close" id="sideClose" aria-label="Fechar menu"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="side-level" id="sideLevel"></div>
+      <nav class="side-nav">
+        <button data-tab="home"><svg><use href="#i-home"/></svg><span>Início</span></button>
+        <button data-tab="tx"><svg><use href="#i-list"/></svg><span>Extrato</span></button>
+        <button data-new><svg><use href="#i-plus"/></svg><span>Novo lançamento</span></button>
+        <button data-tab="budget"><svg><use href="#i-pie"/></svg><span>Orçamento</span></button>
+        <button data-tab="goals"><svg><use href="#i-target"/></svg><span>Metas</span></button>
+        <button data-tab="me"><svg><use href="#i-trophy"/></svg><span>Conquistas</span></button>
+        <button data-tab="settings" data-anchor="ofCard"><svg><use href="#i-bank"/></svg><span>Bancos</span></button>
+        <button data-tab="settings"><svg><use href="#i-gear"/></svg><span>Ajustes</span></button>
+      </nav>
+      <button class="side-collapse" id="sideCollapse" aria-label="Recolher menu"><svg><use href="#i-panel"/></svg><span>Recolher</span></button>
+    </aside>
+    <div class="scrim" id="scrim" hidden></div>
+
+    <div class="content">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Abrir menu"><svg><use href="#i-menu"/></svg></button>
+        <span class="wordmark top-wordmark">caixa<i>.</i></span>
+        <div class="month-nav">
+          <button class="icon-btn" id="prevMonth" aria-label="Mês anterior"><svg><use href="#i-left"/></svg></button>
+          <span id="monthLabel"></span>
+          <button class="icon-btn" id="nextMonth" aria-label="Próximo mês"><svg><use href="#i-right"/></svg></button>
+        </div>
+        <div class="top-right">
+          <button class="streak-chip" id="streakChip" data-tab="me" aria-label="Sequência de dias"></button>
+          <span id="syncBadge" class="sync-dot" title="Sincronização">local</span>
+        </div>
+      </header>
+
+      <main id="view"></main>
     </div>
-    <div class="month-nav">
-      <button class="icon-btn" id="prevMonth" aria-label="Mês anterior">‹</button>
-      <span id="monthLabel"></span>
-      <button class="icon-btn" id="nextMonth" aria-label="Próximo mês">›</button>
-    </div>
-    <span id="syncBadge" class="sync-badge" title="Sincronização">● local</span>
-  </header>
+  </div>
 
-  <main id="view"></main>
-
-  <button class="fab" id="fab" aria-label="Novo lançamento">+</button>
-
-  <nav class="tabbar">
-    <button data-tab="home" class="active"><span>🏠</span>Início</button>
-    <button data-tab="tx"><span>📋</span>Lançamentos</button>
-    <button data-tab="budget"><span>🎯</span>Orçamento</button>
-    <button data-tab="goals"><span>🐷</span>Metas</button>
-    <button data-tab="settings"><span>⚙️</span>Ajustes</button>
+  <!-- Barra inferior no estilo Instagram -->
+  <nav class="tabbar" aria-label="Principal">
+    <button data-tab="home" aria-label="Início"><svg><use href="#i-home"/></svg><span>Início</span></button>
+    <button data-tab="tx" aria-label="Extrato"><svg><use href="#i-list"/></svg><span>Extrato</span></button>
+    <button id="fab" class="tab-new" aria-label="Novo lançamento"><svg><use href="#i-plus"/></svg></button>
+    <button data-tab="goals" aria-label="Metas"><svg><use href="#i-target"/></svg><span>Metas</span></button>
+    <button data-tab="me" aria-label="Perfil e conquistas"><svg><use href="#i-user"/></svg><span>Perfil</span></button>
   </nav>
 
   <dialog id="txDialog">
     <form id="txForm" method="dialog" novalidate>
+      <div class="sheet-grab"></div>
       <h2 id="txTitle">Novo lançamento</h2>
       <div class="seg" role="radiogroup">
-        <label><input type="radio" name="type" value="despesa" checked><span>Despesa</span></label>
-        <label><input type="radio" name="type" value="receita"><span>Receita</span></label>
+        <label><input type="radio" name="type" value="despesa" checked><span>Saída</span></label>
+        <label><input type="radio" name="type" value="receita"><span>Entrada</span></label>
       </div>
-      <label>Valor (R$)
-        <input name="amount" inputmode="decimal" placeholder="0,00" required autocomplete="off">
+      <label class="amount-field">Valor
+        <input name="amount" inputmode="decimal" placeholder="R$ 0,00" autocomplete="off">
       </label>
       <label>Descrição
         <input name="desc" placeholder="Ex.: Mercado" autocomplete="off">
@@ -55,7 +109,7 @@
         <label>Quem <select name="member"></select></label>
       </div>
       <div class="row">
-        <label>Data <input type="date" name="date" required></label>
+        <label>Data <input type="date" name="date"></label>
         <label>Pagamento
           <select name="method">
             <option>Pix</option><option>Débito</option><option>Crédito</option>
@@ -64,7 +118,7 @@
         </label>
       </div>
       <div class="row">
-        <label>Parcelas (valor = total) <input type="number" name="installments" min="1" max="48" value="1"></label>
+        <label>Parcelas (valor = total) <input type="number" name="installments" min="1" max="48" value="1" inputmode="numeric"></label>
         <label class="check"><input type="checkbox" name="fixed"> Fixa mensal (repete 12 meses)</label>
       </div>
       <p id="txError" class="form-error" role="alert" hidden></p>
@@ -77,9 +131,11 @@
     </form>
   </dialog>
 
+  <div id="celebrate" class="celebrate" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="app.js"></script>
+  <script src="game.js"></script>
   <script src="openfinance.js"></script>
 </body>
 </html>
