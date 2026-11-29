@@ -427,10 +427,24 @@ function budgetBar(label, spent, limit, icon = '') {
     <small class="small">${limit - spent >= 0 ? `Restam ${money(limit - spent)}` : `Passou ${money(spent - limit)}`}</small></div>`;
 }
 
+// Busca por texto (descrição, categoria, banco, pessoa) ou por valor ("3500", "3.500,00").
+// Com algo digitado, procura em TODOS os meses.
+function matchQuery(t, raw) {
+  const r = (raw || '').trim();
+  if (!r) return true;
+  const isNum = /^(r\$)?\s*[\d.,]+$/i.test(r);
+  if (isNum) {
+    const v = parseMoney(r);
+    return v > 0 && (Math.abs(t.amount - v) < 0.01 || (Number.isInteger(v) && Math.floor(t.amount) === v));
+  }
+  const q = norm(r), q2 = q.replace(/\s+/g, '');
+  const hay = norm([t.desc, catOf(t.cat).name, t.bank, memberOf(t.member).name, t.method].filter(Boolean).join(' '));
+  return hay.includes(q) || hay.replace(/\s+/g, '').includes(q2);
+}
 function viewTx() {
-  let txs = txOfMonth(month);
   const q = norm(filter.q);
-  if (q) txs = txs.filter((t) => norm(t.desc).includes(q) || norm(catOf(t.cat).name).includes(q));
+  let txs = q ? list('tx') : txOfMonth(month);
+  if (q) txs = txs.filter((t) => matchQuery(t, filter.q));
   if (filter.member) txs = txs.filter((t) => t.member === filter.member);
   if (filter.cat) txs = txs.filter((t) => t.cat === filter.cat);
   const all = totals(txs);
@@ -439,7 +453,8 @@ function viewTx() {
   if (filter.kind === 'card') txs = txs.filter(isCardBuy);
   txs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
   const { inc, out, card } = all;
-  const ign = filter.kind === 'skip' && window.OF ? OF.skippedItems({ ym: month, member: filter.member, q }) : [];
+  const ignAll = window.OF ? OF.skippedItems({ ym: q ? null : month, member: filter.member }).filter((x) => matchQuery(x.tx, filter.q)) : [];
+  const ign = filter.kind === 'skip' ? ignAll : [];
   const kinds = [['', 'Tudo'], ['in', 'Entradas'], ['out', 'Saídas'], ['card', 'Cartão'], ...(window.OF ? [['skip', 'Ignorados']] : [])];
   const sum = (a) => a.reduce((s, x) => s + x.amount, 0);
   const summary = {
@@ -455,7 +470,7 @@ function viewTx() {
       if (day) html += '</ul>';
       day = t.date;
       const [y, m, d] = day.split('-').map(Number);
-      html += `<div class="tx-day">${cap(new Date(y, m - 1, d).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' }))}</div><ul class="tx-list">`;
+      html += `<div class="tx-day">${cap(new Date(y, m - 1, d).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short', ...(q ? { year: 'numeric' } : {}) }))}</div><ul class="tx-list">`;
     }
     html += txRow(t);
   }
@@ -466,11 +481,11 @@ function viewTx() {
   <section class="card stack">
     <div class="seg kinds">${kinds.map(([k, l]) => `<button type="button" data-kind="${k}" class="${filter.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="filters">
-      <input id="fQ" placeholder="Buscar…" value="${esc(filter.q)}">
+      <input id="fQ" placeholder="Buscar nome ou valor (ex.: 3500)" value="${esc(filter.q)}" inputmode="search">
       <select id="fMember"><option value="">Todos</option>${members().map((m) => `<option value="${m.id}" ${filter.member === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
       <select id="fCat"><option value="">Todas categorias</option>${cats().map((c) => `<option value="${c.id}" ${filter.cat === c.id ? 'selected' : ''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select>
     </div>
-    <div class="small">${summary} · ${filter.kind === 'skip' ? ign.length : txs.length} item(ns)</div>
+    <div class="small">${summary} · ${filter.kind === 'skip' ? ign.length : txs.length} item(ns)${q ? ' · <b>buscando em todos os meses</b>' : ''}${q && filter.kind !== 'skip' && ignAll.length ? ` · ${ignAll.length} também nos <b>Ignorados</b>` : ''}</div>
   </section>
   <section class="card">${html || '<div class="empty">Nada encontrado neste mês.</div>'}</section>`;
 }

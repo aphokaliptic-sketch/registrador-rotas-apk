@@ -162,7 +162,8 @@ const OF = (() => {
     if (rule && valid(rule.cat)) return rule.cat;
     const pc = (t.category || '').toLowerCase();
     for (const [k, id] of MAP) if (pc.includes(k) && valid(id)) return id;
-    const n = norm(t.description);
+    // "Mercado Pago"/"Mercado Livre" não é supermercado: tira esses nomes antes de procurar palavras-chave
+    const n = norm(t.description).replace(/mercado\s*(pago|livre)|mercadopago|mercadolivre|\bmp\s*\*/g, ' ');
     const byKey = cats(type).find((c) => c.keys?.some((k) => new RegExp(`\\b${k}\\b`).test(n)));
     if (byKey) return byKey.id;
     return type === 'receita' ? (valid('outras_rec') || cats('receita')[0]?.id) : (valid('outros') || cats('despesa')[0]?.id);
