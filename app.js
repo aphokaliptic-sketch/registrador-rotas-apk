@@ -301,6 +301,8 @@ function viewHome() {
     <div class="sub"><div>Receitas<b>${money(inc)}</b></div><div>Despesas<b>${money(out)}</b></div></div>
   </section>
 
+  ${window.OF ? OF.cardsHtml(month) : ''}
+
   <section>
     <form class="quick" id="quickForm">
       <input id="quickInput" placeholder="Digite: mercado 235,90 crédito esposa" autocomplete="off" enterkeyhint="send">

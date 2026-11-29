@@ -122,10 +122,18 @@ const OF = (() => {
 
   // Entradas que sempre contam como receita (ex.: salário que chega por portabilidade de outro banco,
   // que o Pluggy marca como "transferência entre contas próprias" por ser do mesmo CPF).
+  // Códigos dos bancos (COMPE e ISPB) para reconhecer quem enviou mesmo quando a descrição não traz o nome
+  const BANK_CODES = { brb: ['070', '00000208'] };
+  const stripZeros = (v) => String(v || '').replace(/\D/g, '').replace(/^0+/, '');
   function incomeMatch(t) {
     const keys = (conf().incomeKeys || '').split(',').map((k) => norm(k).trim()).filter(Boolean);
     if (!keys.length) return false;
     const p = t.paymentData?.payer || {};
+    const codes = [stripZeros(p.routingNumber), stripZeros(p.routingNumberISPB)].filter(Boolean);
+    for (const k of keys) {
+      const wanted = /^\d+$/.test(k) ? [k] : (BANK_CODES[k] || []);
+      if (wanted.some((w) => codes.includes(stripZeros(w)))) return true;
+    }
     const hay = norm([t.description, t.descriptionRaw, p.name, p.institution, p.bankName, t.merchant?.name].filter(Boolean).join(' '));
     return keys.some((k) => new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(hay));
   }
@@ -167,6 +175,15 @@ const OF = (() => {
         try { const it = await api(`/items/${encodeURIComponent(item.id)}`); bank = item.label || it.connector?.name || bank; } catch { /* segue com o rótulo */ }
         const accs = (await api(`/accounts?itemId=${encodeURIComponent(item.id)}`)).results || [];
         for (const acc of accs) {
+          const cd = acc.creditData || {};
+          put('acct', {
+            id: acc.id, bank, member: item.member || 'familia', name: acc.marketingName || acc.name || '', type: acc.type,
+            subtype: acc.subtype || '', number: String(acc.number || '').slice(-4), balance: Number(acc.balance) || 0,
+            creditLimit: cd.creditLimit ?? null, available: cd.availableCreditLimit ?? null,
+            dueDate: cd.balanceDueDate ? String(cd.balanceDueDate).slice(0, 10) : null,
+            closeDate: cd.balanceCloseDate ? String(cd.balanceCloseDate).slice(0, 10) : null,
+            minimumPayment: cd.minimumPayment ?? null, seenAt: Date.now(),
+          });
           for (const t of await allTransactions(acc.id, from)) {
             if (items['tx_of_' + t.id]) continue;          // já importado (ou excluído de propósito)
             if (!t.amount) continue;
@@ -174,13 +191,27 @@ const OF = (() => {
             // pendentes mudam de id ao compensar: ficam só na lista de ignorados até compensar
             if (t.status === 'PENDING') { skipMap[tx.id] = { tx, reason: 'pendente no banco', pending: true }; skipped++; continue; }
             const why = c.skipInternal && !(tx.type === 'receita' && incomeMatch(t)) ? internalReason(t) : null;
-            if (why) { skipMap[tx.id] = { tx, reason: why }; skipped++; continue; }
+            if (why) {
+              skipMap[tx.id] = { tx, reason: why }; skipped++;
+              // pagamento de fatura saindo da conta: não é gasto novo, mas guardamos para o quadro dos cartões
+              if (why === 'pagamento de fatura' && tx.type === 'despesa' && acc.type !== 'CREDIT' && !items['billpay_' + tx.id]) {
+                put('billpay', { id: tx.id, date: tx.date, amount: tx.amount, bank, member: tx.member, desc: tx.desc });
+              }
+              continue;
+            }
             delete skipMap[tx.id];
             put('tx', tx);
             added++;
           }
         }
       }
+      // retrato do dia: quanto há nas contas e quanto se deve nos cartões (para ver a tendência)
+      const accts = list('acct').filter((a) => Date.now() - (a.seenAt || 0) < 3 * 864e5);
+      put('snap', {
+        id: todayISO(),
+        cash: accts.filter((a) => a.type !== 'CREDIT').reduce((s, a) => s + a.balance, 0),
+        card: accts.filter((a) => a.type === 'CREDIT').reduce((s, a) => s + Math.max(0, a.balance), 0),
+      });
       // os que já viraram lançamento saem da lista
       for (const id of Object.keys(skipMap)) if (items['tx_' + id]) delete skipMap[id];
       saveSkipped(skipMap);
@@ -335,7 +366,59 @@ const OF = (() => {
     if (ready(c) && navigator.onLine && (!c.lastSync || Date.now() - c.lastSync > 4 * 3600e3)) sync({ silent: true });
   }
 
-  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, _toTx: toTx };
+  const fmtDate = (iso) => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—';
+  function cardsHtml(ym) {
+    const accts = list('acct');
+    if (!accts.length) return '';
+    const cards = accts.filter((a) => a.type === 'CREDIT');
+    const banks = accts.filter((a) => a.type !== 'CREDIT');
+    const cash = banks.reduce((s, a) => s + a.balance, 0);
+    const debt = cards.reduce((s, a) => s + Math.max(0, a.balance), 0);
+    const limit = cards.reduce((s, a) => s + (a.creditLimit || 0), 0);
+    const avail = cards.reduce((s, a) => s + (a.available ?? 0), 0);
+    const usedPct = limit ? Math.min(100, (limit - avail) / limit * 100) : 0;
+
+    // no mês: compras no cartão x pagamentos de fatura
+    const buys = list('tx').filter((t) => t.source === 'of' && t.method === 'Crédito' && t.type === 'despesa' && monthOf(t.date) === ym).reduce((s, t) => s + t.amount, 0);
+    const paid = list('billpay').filter((b) => monthOf(b.date) === ym).reduce((s, b) => s + b.amount, 0);
+
+    // tendência: retrato de ~30 dias atrás
+    const snaps = list('snap').sort((a, b) => a.id.localeCompare(b.id));
+    const ref = [...snaps].reverse().find((s) => s.id <= addDays(todayISO(), -25));
+    const trend = ref ? debt - ref.card : null;
+
+    const notes = [];
+    if (buys || paid) {
+      notes.push(buys > paid
+        ? `🔺 Neste mês vocês compraram <b>${money(buys)}</b> no cartão e pagaram <b>${money(paid)}</b> de faturas: a dívida do cartão está <b>crescendo</b> ${money(buys - paid)}.`
+        : `✅ Neste mês vocês pagaram <b>${money(paid)}</b> de faturas e compraram <b>${money(buys)}</b> no cartão: a dívida está <b>diminuindo</b>.`);
+    }
+    if (trend !== null && Math.abs(trend) >= 1) notes.push(`${trend > 0 ? '📈' : '📉'} Desde ${fmtDate(ref.id)}, o saldo devedor nos cartões ${trend > 0 ? 'subiu' : 'caiu'} <b>${money(Math.abs(trend))}</b>.`);
+    if (limit && usedPct >= 80) notes.push(`⚠️ Vocês estão usando <b>${usedPct.toFixed(0)}%</b> do limite total dos cartões.`);
+
+    return `<section class="card">
+      <h3>Cartões e contas</h3>
+      <div class="inline" style="justify-content:space-between;margin-bottom:10px">
+        <span>Dinheiro nas contas<br><b class="val in">${money(cash)}</b></span>
+        <span style="text-align:right">Devendo nos cartões<br><b class="val out">${money(debt)}</b></span>
+      </div>
+      ${limit ? `<div class="brow"><div class="top"><span>Limite usado</span><span>${money(limit - avail)} <small>de ${money(limit)}</small></span></div>
+        <div class="bar ${usedPct > 80 ? 'over' : usedPct > 60 ? 'warn' : ''}"><div style="width:${usedPct}%"></div></div>
+        <small class="small">Disponível: ${money(avail)}</small></div>` : ''}
+      ${notes.map((n) => `<div class="insight"><span>${n}</span></div>`).join('')}
+      <details class="skipped"><summary class="small">Ver cada cartão e conta</summary>
+        <ul class="tx-list">${[...cards, ...banks].map((a) => `<li class="tx" style="cursor:default">
+          <div class="info"><b>${esc(a.bank)} · ${esc(a.name)}${a.number ? ' ••' + esc(a.number) : ''}</b>
+          <small><span class="dot" style="background:${memberOf(a.member).color}"></span>${esc(memberOf(a.member).name)}${a.type === 'CREDIT'
+            ? ` · vence ${fmtDate(a.dueDate)}${a.minimumPayment ? ' · mínimo ' + money(a.minimumPayment) : ''}${a.available != null ? ' · disponível ' + money(a.available) : ''}`
+            : ' · conta'}</small></div>
+          <div class="val ${a.type === 'CREDIT' ? 'out' : 'in'}">${money(a.type === 'CREDIT' ? Math.max(0, a.balance) : a.balance)}</div>
+        </li>`).join('')}</ul>
+      </details>
+    </section>`;
+  }
+
+  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, cardsHtml, _toTx: toTx };
 })();
 
 window.OF = OF;
