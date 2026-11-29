@@ -61,6 +61,7 @@ const DEFAULT_CATS = [
   ['filhos', 'Filhos', '👶', 'despesa', ['fralda', 'creche', 'brinquedo', 'bebe']],
   ['pets', 'Pets', '🐾', 'despesa', ['racao', 'pet', 'veterinario', 'banho']],
   ['assinaturas', 'Assinaturas', '📺', 'despesa', ['netflix', 'spotify', 'streaming', 'assinatura', 'prime', 'disney', 'globoplay', 'max']],
+  ['fatura', 'Fatura do cartão', '💳', 'despesa', ['fatura']],
   ['outros', 'Outros', '📦', 'despesa', []],
   ['salario', 'Salário', '💰', 'receita', ['salario', 'pagamento', 'holerite']],
   ['extra', 'Renda extra', '💵', 'receita', ['extra', 'freela', 'venda', 'bico', 'comissao']],
@@ -107,10 +108,20 @@ const cats = (type) => list('cat').filter((c) => !type || c.type === type);
 const catOf = (id) => get('cat', id) || { name: 'Sem categoria', icon: '❔', type: 'despesa' };
 const memberOf = (id) => get('member', id) || { name: '—', color: '#94a3b8' };
 const txOfMonth = (ym) => list('tx').filter((t) => monthOf(t.date) === ym);
+// Cartão de crédito, sem contar duas vezes:
+//  • a COMPRA no cartão entra nas categorias, no orçamento e em "quem gastou" (com o que vocês gastam);
+//  • o PAGAMENTO DA FATURA (categoria "Fatura do cartão") entra no saldo do mês (o que saiu da conta).
+const isCardBuy = (t) => t.type === 'despesa' && t.method === 'Crédito';
+const isBill = (t) => t.type === 'despesa' && t.cat === 'fatura';
+const spendOf = (txs) => txs.filter((t) => t.type === 'despesa' && !isBill(t));
 function totals(txs) {
-  let inc = 0, out = 0;
-  for (const t of txs) t.type === 'receita' ? (inc += t.amount) : (out += t.amount);
-  return { inc, out, bal: inc - out };
+  let inc = 0, out = 0, card = 0;
+  for (const t of txs) {
+    if (t.type === 'receita') inc += t.amount;
+    else if (isCardBuy(t)) card += t.amount;
+    else out += t.amount;
+  }
+  return { inc, out, card, bal: inc - out };
 }
 
 // ---------- sincronização (Firebase Firestore, opcional) ----------
@@ -251,17 +262,18 @@ function txRow(t) {
 
 function viewHome() {
   const txs = txOfMonth(month);
-  const { inc, out, bal } = totals(txs);
+  const { inc, out, card, bal } = totals(txs);
   const prev = totals(txOfMonth(shiftMonth(month, -1)));
-  const exp = txs.filter((t) => t.type === 'despesa');
+  const exp = spendOf(txs);
+  const spent = exp.reduce((s, t) => s + t.amount, 0);
 
   // por categoria
   const byCat = {};
   for (const t of exp) byCat[t.cat] = (byCat[t.cat] || 0) + t.amount;
   const catRows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
   let acc = 0;
-  const stops = catRows.map(([, v], i) => { const a = acc; acc += v / out * 360; return `${PALETTE[i % PALETTE.length]} ${a}deg ${acc}deg`; });
-  const donut = out ? `conic-gradient(${stops.join(',')})` : 'var(--line)';
+  const stops = catRows.map(([, v], i) => { const a = acc; acc += v / spent * 360; return `${PALETTE[i % PALETTE.length]} ${a}deg ${acc}deg`; });
+  const donut = spent ? `conic-gradient(${stops.join(',')})` : 'var(--line)';
 
   // por pessoa
   const byMem = {};
@@ -285,7 +297,7 @@ function viewHome() {
     const diff = (out - prev.out) / prev.out * 100;
     ins.push([diff > 0 ? '📈' : '📉', `Vocês gastaram <b>${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'a mais' : 'a menos'}</b> que no mês passado (${money(prev.out)}).`]);
   }
-  if (catRows[0]) ins.push(['🏷️', `Maior gasto: <b>${esc(catOf(catRows[0][0]).name)}</b> com ${money(catRows[0][1])} (${(catRows[0][1] / out * 100).toFixed(0)}%).`]);
+  if (catRows[0]) ins.push(['🏷️', `Maior gasto: <b>${esc(catOf(catRows[0][0]).name)}</b> com ${money(catRows[0][1])} (${(catRows[0][1] / spent * 100).toFixed(0)}%).`]);
   for (const c of budgeted) {
     const s = byCat[c.id] || 0;
     if (s > c.budget) ins.push(['🚨', `<b>${esc(c.name)}</b> estourou o orçamento em ${money(s - c.budget)}.`]);
@@ -298,7 +310,8 @@ function viewHome() {
   <section class="card hero">
     <h3>Saldo da família em ${esc(monthName(month))}</h3>
     <div class="big">${money(bal)}</div>
-    <div class="sub"><div>Receitas<b>${money(inc)}</b></div><div>Despesas<b>${money(out)}</b></div></div>
+    <div class="sub"><div>Receitas<b>${money(inc)}</b></div><div>Saídas<b>${money(out)}</b></div></div>
+    <p class="hero-note">Saídas = o que saiu das contas (Pix, débito, boletos e faturas pagas).${card ? ` Compras no cartão no mês: <b>${money(card)}</b> (aparecem nas categorias; no saldo conta a fatura paga).` : ''}</p>
   </section>
 
   ${window.OF ? OF.cardsHtml(month) : ''}
@@ -316,15 +329,15 @@ function viewHome() {
   ${ins.length ? `<section class="card"><h3>Resumo do mês</h3>${ins.map(([i, t]) => `<div class="insight"><span>${i}</span><span>${t}</span></div>`).join('')}</section>` : ''}
 
   <section class="card">
-    <h3>Para onde foi o dinheiro</h3>
-    ${out ? `<div class="donut-wrap"><div class="donut" style="background:${donut}"></div>
+    <h3>Com o que vocês gastaram${card ? ' (inclui compras no cartão)' : ''}</h3>
+    ${spent ? `<div class="donut-wrap"><div class="donut" style="background:${donut}"></div>
       <div class="legend">${catRows.slice(0, 8).map(([id, v], i) => `<div><i style="background:${PALETTE[i % PALETTE.length]}"></i><span>${catOf(id).icon} ${esc(catOf(id).name)}</span><span>${money(v)}</span></div>`).join('')}</div></div>`
       : '<div class="empty">Nenhuma despesa neste mês ainda.</div>'}
   </section>
 
   <section class="card">
     <h3>Quem gastou</h3>
-    ${out ? `<div class="split">${ms.map((m) => byMem[m.id] ? `<div style="width:${byMem[m.id] / out * 100}%;background:${m.color}"></div>` : '').join('')}</div>
+    ${spent ? `<div class="split">${ms.map((m) => byMem[m.id] ? `<div style="width:${byMem[m.id] / spent * 100}%;background:${m.color}"></div>` : '').join('')}</div>
       <div class="split-legend">${ms.map((m) => `<span><span class="dot" style="background:${m.color}"></span>${esc(m.name)}: <b>${money(byMem[m.id] || 0)}</b></span>`).join('')}</div>`
       : '<div class="empty">—</div>'}
   </section>
@@ -352,7 +365,7 @@ function viewTx() {
   if (filter.member) txs = txs.filter((t) => t.member === filter.member);
   if (filter.cat) txs = txs.filter((t) => t.cat === filter.cat);
   txs.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
-  const { inc, out } = totals(txs);
+  const { inc, out, card } = totals(txs);
   let html = '', day = '';
   for (const t of txs) {
     if (t.date !== day) {
@@ -371,13 +384,13 @@ function viewTx() {
       <select id="fMember"><option value="">Todos</option>${members().map((m) => `<option value="${m.id}" ${filter.member === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
       <select id="fCat"><option value="">Todas categorias</option>${cats().map((c) => `<option value="${c.id}" ${filter.cat === c.id ? 'selected' : ''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select>
     </div>
-    <div class="inline small">Receitas <b class="val in">${money(inc)}</b> · Despesas <b class="val out">${money(out)}</b> · ${txs.length} lançamento(s)</div>
+    <div class="inline small">Receitas <b class="val in">${money(inc)}</b> · Saídas <b class="val out">${money(out)}</b>${card ? ` · Compras no cartão <b>${money(card)}</b>` : ''} · ${txs.length} lançamento(s)</div>
   </section>
   <section class="card">${html || '<div class="empty">Nada encontrado neste mês.</div>'}</section>`;
 }
 
 function viewBudget() {
-  const exp = txOfMonth(month).filter((t) => t.type === 'despesa');
+  const exp = spendOf(txOfMonth(month));
   const byCat = {};
   for (const t of exp) byCat[t.cat] = (byCat[t.cat] || 0) + t.amount;
   const cs = cats('despesa');

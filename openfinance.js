@@ -264,6 +264,12 @@ const OF = (() => {
             const why = forcedIncome ? null
               : coupleMatch(t, ids) ? 'transferência entre o casal'
               : c.skipInternal ? internalReason(t) : null;
+            if (why === 'pagamento de fatura' && tx.type === 'despesa' && acc.type !== 'CREDIT' && get('cat', 'fatura')) {
+              delete skipMap[tx.id];
+              put('tx', { ...tx, cat: 'fatura' });
+              added++;
+              continue;
+            }
             if (why) {
               skipMap[tx.id] = { tx, reason: why }; skipped++;
               // pagamento de fatura saindo da conta: não é gasto novo, mas guardamos para o quadro dos cartões
@@ -494,7 +500,7 @@ const OF = (() => {
 
     // no mês: compras no cartão x pagamentos de fatura
     const buys = list('tx').filter((t) => t.source === 'of' && t.method === 'Crédito' && t.type === 'despesa' && monthOf(t.date) === ym).reduce((s, t) => s + t.amount, 0);
-    const paid = list('billpay').filter((b) => monthOf(b.date) === ym).reduce((s, b) => s + b.amount, 0);
+    const paid = list('tx').filter((t) => t.type === 'despesa' && t.cat === 'fatura' && monthOf(t.date) === ym).reduce((s, t) => s + t.amount, 0);
 
     // tendência: retrato de ~30 dias atrás
     const snaps = list('snap').sort((a, b) => a.id.localeCompare(b.id));
