@@ -148,6 +148,7 @@ const OF = (() => {
   // Movimentações que não são gasto nem renda de verdade (evitam contar em dobro)
   const INTERNAL_CATS = ['same person transfer', 'credit card payment', 'investments'];
   const INTERNAL_DESC = /(pagamento|pgto|pag)\.?\s*(de\s*)?fatura|aplica[cç][aã]o|resgate|transf.*mesma titularidade/i;
+  const CARD_PAYMENT_DESC = /inclus[aã]o de pagamento|pagamento (recebido|efetuado|ciclo)|pgto\.? (recebido|cart)|pagamento de cart[aã]o|credito de pagamento/i;
 
   const ruleKey = (desc) => norm(desc).replace(/[\d*#/.\-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
   const pretty = (s) => {
@@ -202,9 +203,11 @@ const OF = (() => {
     return {
       id: 'of_' + t.id, type, amount: Math.round(Math.abs(t.amount) * 100) / 100, desc,
       cat: type === 'receita' && incomeMatch(t) && !get('rule', ruleKey(t.description)) && get('cat', 'salario') ? 'salario' : guessCat(t, type), member: item.member || 'familia', date: (t.date || '').slice(0, 10), method,
-      source: 'of', bank, account: account.name || account.marketingName || '', ofCategory: t.category || '',
+      source: 'of', bank, account: account.name || account.marketingName || '', accountId: account.id, ofCategory: t.category || '',
     };
   }
+
+  const dayDiff = (a, b) => Math.round((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
 
   // ---------- sincronização ----------
   async function sync({ silent = false } = {}) {
@@ -252,17 +255,39 @@ const OF = (() => {
       const ids = familyIds();
 
       // Fase 2: transações
+      const keyDesc = (d) => norm(d || '').replace(/\(\d+\/\d+\)/, '').replace(/[^a-z0-9]/g, '').slice(0, 12);
       for (const { item, bank, acc } of work) {
         if (failed.includes(bank)) continue;
         try {
-          for (const t of await allTransactions(acc.id, from)) {
+          const seen = new Set();
+          const fetched = await allTransactions(acc.id, from);
+          for (const t of fetched) {
+            seen.add('of_' + t.id);
             const prev = items['tx_of_' + t.id];
+            // pendente que o banco confirmou com o MESMO código: só tira a marca de pendente (mantém suas edições)
+            if (prev && !prev.deleted && prev.pending && t.status !== 'PENDING') { put('tx', { ...prev, pending: false }); continue; }
             // já importado, ou excluído por você → não mexe. Se foi escondido pelo app (está nos ignorados), reavalia.
             if (prev && !(prev.deleted && skipMap['of_' + t.id])) continue;
             if (!t.amount) continue;
             const tx = toTx(t, acc, item, bank);
-            // pendentes mudam de id ao compensar: ficam só na lista de ignorados até compensar
-            if (t.status === 'PENDING') { skipMap[tx.id] = { tx, reason: 'pendente no banco', pending: true }; skipped++; continue; }
+            const pending = t.status === 'PENDING';
+            if (pending) tx.pending = true;
+            // confirmado com código NOVO: procura o pendente equivalente (mesma conta, valor, data ±3 dias, nome) e troca
+            if (!pending) {
+              const twin = list('tx').find((x) => x.pending && x.accountId === acc.id && Math.abs(x.amount - tx.amount) < 0.01
+                && Math.abs(dayDiff(x.date, tx.date)) <= 3 && keyDesc(x.desc) === keyDesc(tx.desc));
+              if (twin) {
+                const keep = twin.cat !== tx.cat || twin.forced ? { cat: twin.cat, member: twin.member } : {};
+                remove('tx', twin.id);
+                put('tx', { ...tx, ...keep, forced: twin.forced });
+                delete skipMap[tx.id];
+                continue;
+              }
+            }
+            // lado do cartão: o crédito do pagamento da fatura não é receita
+            if (acc.type === 'CREDIT' && tx.type === 'receita' && c.skipInternal && CARD_PAYMENT_DESC.test(t.description || '')) {
+              skipMap[tx.id] = { tx, reason: 'pagamento de fatura' }; skipped++; continue;
+            }
             const forcedIncome = tx.type === 'receita' && incomeMatch(t);   // ex.: tudo que vem do BRB
             const internal = c.skipInternal ? internalReason(t) : null;
             // Pagar fatura é despesa (no saldo), mesmo que o destinatário tenha o nome de vocês
@@ -287,6 +312,10 @@ const OF = (() => {
             delete skipMap[tx.id];
             put('tx', tx);
             added++;
+          }
+          // pendentes desta conta que o banco não devolve mais (cancelados ou já trocados): saem
+          for (const x of list('tx')) {
+            if (x.pending && x.accountId === acc.id && x.date >= from && !seen.has(x.id)) remove('tx', x.id);
           }
         } catch (e) {
           if (isConfigError(e)) throw e;

@@ -306,7 +306,7 @@ function txRow(t) {
   return `<li class="tx" data-edit="${t.id}">
     <div class="ico">${c.icon}</div>
     <div class="info"><b>${esc(t.desc || c.name)}</b>
-      <small><span class="dot" style="background:${m.color}"></span>${esc(m.name)} · ${esc(c.name)} · ${via}${isCardBuy(t) ? ' · cartão' : ''}</small></div>
+      <small><span class="dot" style="background:${m.color}"></span>${esc(m.name)} · ${esc(c.name)} · ${via}${isCardBuy(t) ? ' · cartão' : ''}${t.pending ? ' · <i>pendente</i>' : ''}</small></div>
     <div class="val ${t.type === 'receita' ? 'in' : 'out'}">${t.type === 'receita' ? '+' : '−'}${money(t.amount)}</div>
   </li>`;
 }
