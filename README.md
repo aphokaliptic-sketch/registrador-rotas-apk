@@ -28,6 +28,25 @@ App de finanças para o casal controlar os gastos **em uma conta só**. É um PW
   - **Nota de saúde financeira** de 0 a 100, explicada no Perfil;
   - **Dica do dia** de educação financeira.
 
+## Assistente financeiro com IA (Claude Opus 5.5)
+
+Aba **Assistente** na barra de baixo. Dá para conversar por texto ou **por voz** (🎤, reconhecimento do próprio Chrome, gratuito) e ouvir as respostas (🔊). O assistente:
+- vê os números da família (3 últimos meses, categorias, cartões, metas) e busca lançamentos quando precisa;
+- monta planos (sair das dívidas, cortes por categoria, reserva) e explica gastos;
+- **corrige o app**: troca de categoria, limite de orçamento e criação de meta são aplicados direto; alterar valor, data ou descrição, criar e excluir pedem **Aplicar** na tela. Tudo tem **Desfazer**.
+
+**Medição de custo:** cada mensagem registra os tokens informados pela Anthropic e o custo (US$ e R$). O topo da aba mostra o custo do mês, a média por mensagem, a projeção, o custo por tipo (pergunta, correção, planejamento) e por pessoa, além de quanto o cache economizou. Os dados somam os dois celulares.
+
+### Como ligar (uma vez)
+1. Crie uma conta em <https://console.anthropic.com>, coloque créditos e defina um **limite de gasto mensal** (ex.: US$ 40).
+2. Em **API Keys**, crie uma chave.
+3. No Cloudflare, Worker `nosso-caixa`:
+   - **Edit code**: cole o conteúdo novo de `openfinance-worker/worker.js` → **Deploy**;
+   - **Settings → Variables and Secrets → Add**: `ANTHROPIC_API_KEY` (tipo Secret) = a chave.
+4. No app: aba **Assistente**. Ele usa o mesmo endereço e token do Worker configurados em Ajustes → Bancos.
+
+A chave fica só no Worker. O Worker aceita apenas o modelo `claude-opus-5-5` e respostas de até 16 mil tokens. Os lançamentos enviados na conversa vão para os servidores da Anthropic para análise.
+
 ## Como publicar (gratuito, com GitHub Pages)
 
 1. No GitHub, vá em **Settings → Pages**.
@@ -115,6 +134,7 @@ Depois disso, o app busca as novidades sozinho sempre que é aberto (no máximo 
 | `index.html` | Telas e formulário de lançamento |
 | `styles.css` | Visual preto e branco, menu lateral e barra inferior no estilo Instagram |
 | `app.js` | Lógica, lançamento rápido, telas e sincronização |
+| `assistant.js` | Assistente de IA: conversa, voz, ferramentas de correção e medição de custo |
 | `game.js` | Gamificação: sequência, níveis, conquistas, desafio semanal, nota de saúde financeira |
 | `openfinance.js` | Importação dos bancos via Pluggy |
 | `openfinance-worker/` | Intermediário (Cloudflare Worker) que guarda a chave do Pluggy |

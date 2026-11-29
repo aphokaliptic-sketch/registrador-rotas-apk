@@ -607,7 +607,7 @@ const OF = (() => {
     </section>`;
   }
 
-  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, cardsHtml, skippedItems, skippedRows, _toTx: toTx, _skipped: skippedMap, _saveSkipped: saveSkipped, _cleanCards: cleanupCardCredits };
+  return { sync, learn, homeHtml, settingsHtml, bind, auto, ready, cardsHtml, skippedItems, skippedRows, _toTx: toTx, _skipped: skippedMap, _saveSkipped: saveSkipped, _cleanCards: cleanupCardCredits, _conf: conf };
 })();
 
 window.OF = OF;

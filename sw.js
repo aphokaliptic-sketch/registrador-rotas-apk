@@ -1,6 +1,6 @@
 // Service worker: deixa o app abrir sem internet.
-const CACHE = 'nossocaixa-v18';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'game.js', 'openfinance.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'nossocaixa-v19';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'game.js', 'assistant.js', 'openfinance.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

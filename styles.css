@@ -353,3 +353,45 @@ details.skipped summary { cursor: pointer; padding: 8px 0; color: var(--muted); 
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .side-level .level-pill { text-align: left; margin-left: 0; width: 100%; padding: 4px 8px; }
+
+/* ---------- assistente ---------- */
+.ai-cost .cost-big { font-size: 26px; font-weight: 800; letter-spacing: -.6px; }
+.ai-cost .cost-big small { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.chat-card { padding-bottom: 10px; }
+.chat { display: grid; gap: 10px; }
+.msg { max-width: 88%; padding: 10px 14px; border-radius: 18px; font-size: 15px; line-height: 1.45; word-wrap: break-word; position: relative; }
+.msg p { margin: 0 0 6px; } .msg p:last-child { margin-bottom: 0; }
+.msg ul { margin: 4px 0 6px; padding-left: 18px; } .msg li { margin: 2px 0; }
+.msg.me { justify-self: end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 6px; white-space: pre-wrap; }
+.msg.ai { justify-self: start; background: var(--surface-2); border-bottom-left-radius: 6px; padding-right: 34px; }
+.msg.note { justify-self: center; background: rgba(229, 55, 44, .08); color: #b3261e; font-size: 13.5px; text-align: center; max-width: 100%; }
+.msg .speak { position: absolute; right: 6px; bottom: 6px; border: 0; background: none; font-size: 14px; opacity: .55; padding: 2px; }
+.typing { display: flex; gap: 4px; padding: 14px; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); animation: blink 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.change { display: grid; gap: 10px; border: 1px solid var(--line-2); border-radius: 16px; padding: 12px 14px; background: var(--surface); }
+.change b { display: block; font-size: 14.5px; }
+.change small { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; }
+.change .st { display: inline-block; margin-top: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; color: var(--muted); }
+.change.pending { border-color: var(--accent); box-shadow: var(--shadow); }
+.change.pending .st { color: var(--fire-text); }
+.change.declined, .change.undone, .change.expired { opacity: .6; }
+.change .inline { justify-content: flex-end; }
+.ai-empty { text-align: center; padding: 18px 4px 6px; }
+.ai-empty h2 { margin: 10px 0 4px; font-size: 19px; }
+.ai-orb { width: 64px; height: 64px; margin: 0 auto; border-radius: 22px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.ai-orb svg { width: 32px; height: 32px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+.chip { border: 1px solid var(--line-2); background: var(--surface); border-radius: 999px; padding: 9px 13px; font-size: 13.5px; color: var(--text); }
+.chat-input { position: sticky; bottom: calc(var(--tab-h) + 10px + env(safe-area-inset-bottom)); z-index: 15; display: flex; gap: 8px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 999px; padding: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .1); }
+.chat-input input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 15.5px; padding: 8px 4px; }
+.chat-input .mic { width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--surface-2); font-size: 18px; flex: none; }
+.chat-input .mic.rec { background: var(--danger); color: #fff; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(229, 55, 44, .15); } }
+.chat-input .send { width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; padding: 0; flex: none; }
+.chat-input .send svg { width: 20px; height: 20px; stroke-width: 2.6; }
+button.ghost.sm { padding: 7px 11px; font-size: 13px; border-radius: 11px; }
+button.ghost.sm.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+@media (min-width: 1024px) { .chat-input { bottom: 16px; } }

@@ -279,7 +279,7 @@ let month = monthOf(todayISO());
 let filter = { q: '', member: '', cat: '', kind: '' };   // kind: '' | in | out | card | skip
 
 // ---------- telas ----------
-const VIEWS = { home: () => viewHome(), tx: () => viewTx(), budget: () => viewBudget(), goals: () => viewGoals(), settings: () => viewSettings(), me: () => (window.Game ? Game.viewMe() : '') };
+const VIEWS = { home: () => viewHome(), tx: () => viewTx(), budget: () => viewBudget(), goals: () => viewGoals(), settings: () => viewSettings(), me: () => (window.Game ? Game.viewMe() : ''), ai: () => (window.AI ? AI.view() : '') };
 function render() {
   if (!VIEWS[tab]) tab = 'home';
   $('#monthLabel').textContent = monthName(month);
@@ -607,6 +607,7 @@ function viewSettings() {
 // ---------- eventos ----------
 function bindView(v) {
   if (window.OF) OF.bind(v);
+  if (window.AI) AI.bind(v);
   $$('[data-go-tab]', v).forEach((b) => b.onclick = () => go(b.dataset.goTab));
   $$('[data-story]', v).forEach((b) => b.onclick = () => {
     const k = b.dataset.story;
