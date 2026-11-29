@@ -591,9 +591,12 @@ function bindView(v) {
   }
 }
 function extractJson(s) {
-  // aceita o trecho "const firebaseConfig = { apiKey: '...', ... };" copiado do console do Firebase
-  const m = s.match(/\{[\s\S]*\}/); if (!m) return s;
-  let j = m[0];
+  // aceita: JSON puro, só o objeto, ou o código inteiro copiado do console do Firebase
+  // (com "import { initializeApp } …" e comentários)
+  s = (s || '').replace(/\/\/[^\n]*/g, '');
+  const m = s.match(/firebaseConfig\s*=\s*(\{[^}]*\})/) || s.match(/(\{[^{}]*apiKey[^{}]*\})/);
+  if (!m) return s;
+  const j = m[1];
   if (/^\s*\{\s*"/.test(j)) return j;
   return j.replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/'/g, '"').replace(/,\s*}/g, '}');
 }
