@@ -24,8 +24,8 @@ const OF = (() => {
   let apiKeyCache = null, running = false, lastMsg = '';
 
   const conf = () => {
-    try { return { mode: 'proxy', items: [], skipInternal: true, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; }
-    catch { return { mode: 'proxy', items: [], skipInternal: true }; }
+    try { return { mode: 'proxy', items: [], skipInternal: true, incomeKeys: 'portabilidade, salário, BRB', ...JSON.parse(localStorage.getItem(KEY) || '{}') }; }
+    catch { return { mode: 'proxy', items: [], skipInternal: true, incomeKeys: 'portabilidade, salário, BRB' }; }
   };
   const save = (c) => localStorage.setItem(KEY, JSON.stringify(c));
   const ready = (c = conf()) => c.items.length > 0 && (c.mode === 'proxy' ? !!c.proxyUrl : !!(c.clientId && c.clientSecret));
@@ -120,6 +120,16 @@ const OF = (() => {
     return type === 'receita' ? (valid('outras_rec') || cats('receita')[0]?.id) : (valid('outros') || cats('despesa')[0]?.id);
   }
 
+  // Entradas que sempre contam como receita (ex.: salário que chega por portabilidade de outro banco,
+  // que o Pluggy marca como "transferência entre contas próprias" por ser do mesmo CPF).
+  function incomeMatch(t) {
+    const keys = (conf().incomeKeys || '').split(',').map((k) => norm(k).trim()).filter(Boolean);
+    if (!keys.length) return false;
+    const p = t.paymentData?.payer || {};
+    const hay = norm([t.description, t.descriptionRaw, p.name, p.institution, p.bankName, t.merchant?.name].filter(Boolean).join(' '));
+    return keys.some((k) => new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(hay));
+  }
+
   function toTx(t, account, item, bank) {
     // Pluggy: conta corrente → negativo é saída; cartão de crédito → positivo é compra
     // "type" do Pluggy diz a direção do dinheiro (DEBIT = saiu, CREDIT = entrou).
@@ -134,7 +144,7 @@ const OF = (() => {
       : /boleto/i.test(t.description) ? 'Boleto' : 'Débito';
     return {
       id: 'of_' + t.id, type, amount: Math.round(Math.abs(t.amount) * 100) / 100, desc,
-      cat: guessCat(t, type), member: item.member || 'familia', date: (t.date || '').slice(0, 10), method,
+      cat: type === 'receita' && incomeMatch(t) && !get('rule', ruleKey(t.description)) && get('cat', 'salario') ? 'salario' : guessCat(t, type), member: item.member || 'familia', date: (t.date || '').slice(0, 10), method,
       source: 'of', bank, account: account.name || account.marketingName || '', ofCategory: t.category || '',
     };
   }
@@ -163,7 +173,7 @@ const OF = (() => {
             const tx = toTx(t, acc, item, bank);
             // pendentes mudam de id ao compensar: ficam só na lista de ignorados até compensar
             if (t.status === 'PENDING') { skipMap[tx.id] = { tx, reason: 'pendente no banco', pending: true }; skipped++; continue; }
-            const why = c.skipInternal ? internalReason(t) : null;
+            const why = c.skipInternal && !(tx.type === 'receita' && incomeMatch(t)) ? internalReason(t) : null;
             if (why) { skipMap[tx.id] = { tx, reason: why }; skipped++; continue; }
             delete skipMap[tx.id];
             put('tx', tx);
@@ -269,6 +279,12 @@ const OF = (() => {
       <label>Na 1ª vez, importar desde <input type="date" id="ofSince" value="${esc(c.since || addMonths(todayISO(), -2))}"></label>
       <label class="check"><input type="checkbox" id="ofSkip" ${c.skipInternal ? 'checked' : ''}> Ignorar pagamento de fatura, transferências entre contas próprias e aplicações</label>
     </div>
+    <label>Entradas que sempre contam como receita (palavras separadas por vírgula)
+      <input id="ofIncome" value="${esc(c.incomeKeys || '')}" placeholder="portabilidade, salário, BRB">
+    </label>
+    <p class="small">Use para dinheiro que vem de uma conta <b>que não está conectada</b>, como o salário por portabilidade. Mesmo sendo do seu CPF, ele entra como receita (Salário).</p>
+    <div>
+    </div>
     <div class="inline">
       <button class="primary" id="ofSave">Salvar</button>
       <button class="ghost" id="ofSyncNow" ${running ? 'disabled' : ''}>Sincronizar agora</button>
@@ -287,7 +303,7 @@ const OF = (() => {
       c.mode = $('#ofMode').value;
       c.proxyUrl = $('#ofProxyUrl').value.trim(); c.proxyToken = $('#ofProxyToken').value.trim();
       c.clientId = $('#ofClientId').value.trim(); c.clientSecret = $('#ofClientSecret').value.trim();
-      c.since = $('#ofSince').value; c.skipInternal = $('#ofSkip').checked;
+      c.since = $('#ofSince').value; c.skipInternal = $('#ofSkip').checked; c.incomeKeys = $('#ofIncome').value;
       $$('[data-of-label]').forEach((el) => c.items[+el.dataset.ofLabel].label = el.value.trim());
       $$('[data-of-member]').forEach((el) => c.items[+el.dataset.ofMember].member = el.value);
       apiKeyCache = null; save(c); return c;
