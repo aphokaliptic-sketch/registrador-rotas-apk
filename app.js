@@ -399,9 +399,7 @@ function viewHome() {
 
   <section class="card">
     <h3>Com o que vocês gastaram${card ? ' · inclui cartão' : ''}<button class="more" data-go-tab="tx">Ver tudo</button></h3>
-    ${spent ? `<div class="catbars">${catRows.slice(0, 7).map(([id, v]) => `<div class="catbar"><div class="ico">${catOf(id).icon}</div>
-        <div class="lbl"><span>${esc(catOf(id).name)}</span><div class="bar"><div style="width:${v / maxCat * 100}%"></div></div></div><b>${money(v)}</b></div>`).join('')}</div>`
-      : '<div class="empty">Nenhum gasto neste mês ainda.</div>'}
+    ${spent ? pieHtml(catRows, spent) : '<div class="empty">Nenhum gasto neste mês ainda.</div>'}
   </section>
 
   ${ins.length ? `<section class="card"><h3>Resumo do mês</h3>${ins.map(([i, t]) => `<div class="insight"><span>${i}</span><span>${t}</span></div>`).join('')}</section>` : ''}
@@ -421,6 +419,48 @@ function viewHome() {
   </section>
 
   ${G ? G.tipHtml() : ''}`;
+}
+
+// ---------- gráfico de pizza (rosca) das categorias ----------
+// Paleta sem verde, validada para leitura (inclusive daltonismo) nesta ordem, incluindo o par último↔primeiro.
+const PIE_COLORS = ['#257de0', '#f47230', '#6a4ce2', '#ee7fac', '#f2a600', '#ec4647'];
+const PIE_OTHER = '#9b9b9b';
+function pieHtml(catRows, total) {
+  const top = catRows.slice(0, 6);
+  const rest = catRows.slice(6);
+  const restSum = rest.reduce((s, [, v]) => s + v, 0);
+  const slices = top.map(([id, v], i) => ({ id, v, color: PIE_COLORS[i], name: catOf(id).name, icon: catOf(id).icon }));
+  if (restSum > 0) slices.push({ id: '__outros', v: restSum, color: PIE_OTHER, name: `Outros (${rest.length})`, icon: '⋯' });
+  const R = 80, r = 50, C = 90;          // raio externo, interno e centro
+  const pt = (a, rad) => [C + rad * Math.sin(a), C - rad * Math.cos(a)];
+  let a0 = 0;
+  const paths = slices.map((sl) => {
+    const frac = sl.v / total;
+    const a1 = a0 + frac * Math.PI * 2;
+    let d;
+    if (frac >= 0.9999) {               // uma categoria só: anel inteiro
+      d = `M ${C} ${C - R} A ${R} ${R} 0 1 1 ${C - 0.01} ${C - R} L ${C - 0.01} ${C - r} A ${r} ${r} 0 1 0 ${C} ${C - r} Z`;
+    } else {
+      const big = a1 - a0 > Math.PI ? 1 : 0;
+      const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r), [x3, y3] = pt(a0, r);
+      d = `M ${x0} ${y0} A ${R} ${R} 0 ${big} 1 ${x1} ${y1} L ${x2} ${y2} A ${r} ${r} 0 ${big} 0 ${x3} ${y3} Z`;
+    }
+    a0 = a1;
+    return `<path d="${d}" fill="${sl.color}" data-pie-cat="${sl.id}"><title>${esc(sl.name)}: ${money(sl.v)} (${(frac * 100).toFixed(0)}%)</title></path>`;
+  }).join('');
+  const pct = (v) => `${(v / total * 100).toFixed(v / total < 0.1 ? 1 : 0).replace('.', ',')}%`;
+  const row = (sl, extra = '') => `<button class="pie-row ${extra}" data-pie-cat="${sl.id}">
+      <i style="background:${sl.color}"></i><span class="nm">${sl.icon} ${esc(sl.name)}</span><span class="vl">${money(sl.v)}</span><span class="pc">${pct(sl.v)}</span></button>`;
+  const short = money(total).replace(/,\d\d$/, '');
+  return `<div class="pie">
+    <svg class="pie-svg" viewBox="0 0 180 180" role="img" aria-label="Gastos por categoria">${paths}
+      <text x="90" y="88" text-anchor="middle" class="pie-total">${esc(short)}</text>
+      <text x="90" y="105" text-anchor="middle" class="pie-sub">gastos do mês</text></svg>
+    <div class="pie-legend">${slices.map((sl) => row(sl)).join('')}
+      ${rest.length ? `<div class="pie-rest" hidden>${rest.map(([id, v]) => row({ id, v, color: PIE_OTHER, name: catOf(id).name, icon: catOf(id).icon }, 'sub')).join('')}</div>` : ''}
+    </div>
+  </div>
+  <p class="small" style="margin:10px 0 0">Toque numa fatia ou categoria para ver os lançamentos e conferir.</p>`;
 }
 
 function budgetBar(label, spent, limit, icon = '') {
@@ -480,8 +520,18 @@ function viewTx() {
   }
   if (day) html += '</ul>';
   if (filter.kind === 'skip') html = ign.length ? OF.skippedRows(ign) : '';
+  const catBox = filter.cat ? (() => {
+    const all = (q ? list('tx') : txOfMonth(month)).filter((t) => t.cat === filter.cat && (!filter.member || t.member === filter.member));
+    const tot = all.reduce((s, t) => s + (t.type === 'receita' ? -t.amount : t.amount), 0);
+    return `<section class="card cat-focus"><div class="inline" style="justify-content:space-between">
+      <div><small class="small">Conferindo a categoria</small><h2>${catOf(filter.cat).icon} ${esc(catOf(filter.cat).name)}</h2>
+      <b>${money(Math.abs(tot))}</b> <span class="small">em ${all.length} lançamento(s) · ${esc(monthName(month))}</span></div>
+      <div class="inline"><button class="ghost sm" id="catBack">‹ Gráfico</button><button class="ghost sm" id="catClear">Ver tudo</button></div></div>
+      <p class="small" style="margin:8px 0 0">Algo fora do lugar? Toque no lançamento e troque a categoria: o app aprende.</p></section>`;
+  })() : '';
   return `
   ${dupesBanner()}
+  ${catBox}
   <section class="card stack">
     <div class="seg kinds">${kinds.map(([k, l]) => `<button type="button" data-kind="${k}" class="${filter.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="filters">
@@ -609,6 +659,14 @@ function bindView(v) {
   if (window.OF) OF.bind(v);
   if (window.AI) AI.bind(v);
   $$('[data-go-tab]', v).forEach((b) => b.onclick = () => go(b.dataset.goTab));
+  $$('[data-pie-cat]', v).forEach((el) => el.onclick = () => {
+    const id = el.dataset.pieCat;
+    if (id === '__outros') { const r = $('.pie-rest', v); if (r) r.hidden = !r.hidden; return; }
+    filter = { q: '', member: '', cat: id, kind: '' };
+    go('tx');
+  });
+  const clr = $('#catClear', v); if (clr) clr.onclick = () => { filter.cat = ''; render(); };
+  const back = $('#catBack', v); if (back) back.onclick = () => { filter.cat = ''; go('home'); };
   $$('[data-story]', v).forEach((b) => b.onclick = () => {
     const k = b.dataset.story;
     if (k === 'challenge') $('#challengeCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
