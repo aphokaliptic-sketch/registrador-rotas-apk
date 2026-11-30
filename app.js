@@ -612,8 +612,9 @@ function viewSettings() {
     <p class="small">"Família" serve para gastos da casa que não são de uma pessoa só.</p>
   </section>
 
-  <section class="card stack">
+  <section class="card stack" id="catCard">
     <h3>Categorias</h3>
+    <p class="small" style="margin:-6px 0 0">Crie aqui as categorias que faltarem. Também dá para criar direto ao lançar, em “➕ Nova categoria…”.</p>
     <form id="catForm" class="inline">
       <input name="icon" style="width:56px" placeholder="🏷️" maxlength="4">
       <input name="name" class="grow" placeholder="Nova categoria" required>
@@ -732,8 +733,9 @@ function bindView(v) {
   if (cf) cf.onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(cf);
-    put('cat', { id: uid(), name: f.get('name').trim(), icon: f.get('icon').trim() || '🏷️', type: f.get('type'), keys: [norm(f.get('name').trim())], budget: 0 });
-    render();
+    const c = createCategory(f.get('name'), f.get('type'), f.get('icon'));
+    if (c) toast(`Categoria “${c.name}” criada ✔`);
+    render(); setTimeout(() => $('#catCard')?.scrollIntoView({ block: 'start' }), 30);
   };
   $$('[data-cat-del]', v).forEach((el) => el.onclick = () => {
     const used = list('tx').some((t) => t.cat === el.dataset.catDel);
@@ -805,8 +807,24 @@ function download(name, content, type) {
 const dlg = $('#txDialog'), form = $('#txForm');
 let editing = null;
 function fillCats(type, sel) {
-  form.cat.innerHTML = cats(type).map((c) => `<option value="${c.id}">${c.icon} ${esc(c.name)}</option>`).join('');
-  if (sel) form.cat.value = sel;
+  form.cat.innerHTML = cats(type).map((c) => `<option value="${c.id}">${c.icon} ${esc(c.name)}</option>`).join('')
+    + '<option value="__new">➕ Nova categoria…</option>';
+  form.cat.value = sel && get('cat', sel) ? sel : (cats(type)[0] || {}).id;
+  form.cat.dataset.prev = form.cat.value;
+}
+// Ícone sugerido pelo nome (dá para trocar depois em Ajustes → Categorias)
+const ICON_HINTS = [[/pet|cachorro|gato|ra[cç][aã]o|veterin/, '🐾'], [/academia|gin[aá]stica|esporte|futebol/, '🏋️'], [/beleza|sal[aã]o|cabelo|barb|unha|est[eé]tica/, '💇'],
+  [/presente|anivers/, '🎁'], [/viagem|hotel|passagem/, '✈️'], [/carro|moto|ve[ií]culo|ipva|seguro auto/, '🚗'], [/igreja|d[ií]zimo|oferta|doa[cç]/, '🙏'],
+  [/poker|jogo|aposta|loteria/, '🃏'], [/roupa|cal[cç]ado|sapato/, '👕'], [/casa|reforma|m[oó]vel|decora/, '🛋️'], [/celular|internet|telefone/, '📱'],
+  [/escola|curso|faculdade|livro/, '📚'], [/m[eé]dico|sa[uú]de|rem[eé]dio|plano/, '💊'], [/empr[eé]stimo|financiamento|parcela/, '🏦'], [/investi|poupan|reserva/, '📈'],
+  [/freela|venda|extra|envio/, '🪙'], [/mercado|feira|padaria|a[cç]ougue/, '🛒'], [/lanche|restaurante|delivery|ifood/, '🍔'], [/filho|crian[cç]a|beb[eê]|escola/, '👶']];
+const suggestIcon = (name) => (ICON_HINTS.find(([re]) => re.test(norm(name))) || [null, '🏷️'])[1];
+function createCategory(name, type, icon) {
+  name = (name || '').trim().slice(0, 40);
+  if (!name) return null;
+  const dup = cats(type).find((c) => norm(c.name) === norm(name));
+  if (dup) return dup;
+  return put('cat', { id: uid(), name, icon: (icon || '').trim() || suggestIcon(name), type, keys: [norm(name)], budget: 0 });
 }
 function openTx(t) {
   editing = t ? t.id : null;
@@ -828,6 +846,15 @@ function openTx(t) {
   if (!t) setTimeout(() => form.amount.focus(), 50);
 }
 $$('input[name=type]', form).forEach((r) => r.onchange = () => fillCats(form.type.value));
+form.cat.onchange = () => {
+  if (form.cat.value !== '__new') { form.cat.dataset.prev = form.cat.value; return; }
+  const type = form.type.value;
+  const name = prompt(`Nome da nova categoria de ${type === 'receita' ? 'entrada' : 'saída'}:`);
+  const c = createCategory(name, type);
+  if (!c) { form.cat.value = form.cat.dataset.prev || ''; return; }
+  fillCats(type, c.id);
+  toast(`Categoria “${c.name}” criada ✔`);
+};
 $('#txCancel').onclick = () => dlg.close();
 $('#txDelete').onclick = () => {
   const t = get('tx', editing);
