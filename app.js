@@ -537,7 +537,7 @@ function viewTx() {
     <div class="filters">
       <input id="fQ" placeholder="Buscar nome ou valor (ex.: 3500)" value="${esc(filter.q)}" inputmode="search">
       <select id="fMember"><option value="">Todos</option>${members().map((m) => `<option value="${m.id}" ${filter.member === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
-      <select id="fCat"><option value="">Todas categorias</option>${cats().map((c) => `<option value="${c.id}" ${filter.cat === c.id ? 'selected' : ''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select>
+      <select id="fCat"><option value="">Todas categorias</option>${cats().map((c) => `<option value="${c.id}" ${filter.cat === c.id ? 'selected' : ''}>${c.icon} ${esc(c.name)}</option>`).join('')}<option value="__new">➕ Nova categoria…</option></select>
     </div>
     <div class="small">${summary} · ${filter.kind === 'skip' ? ign.length : txs.length} item(ns)${q ? ' · <b>buscando em todos os meses</b>' : ''}${q && filter.kind !== 'skip' && ignAll.length ? ` · ${ignAll.length} também nos <b>Ignorados</b>` : ''}</div>
   </section>
@@ -554,7 +554,7 @@ function viewBudget() {
   const inc = totals(txOfMonth(month)).inc;
   return `
   <section class="card">
-    <h3>Limite mensal por categoria</h3>
+    <h3>Limite mensal por categoria<button class="more" id="budgetNewCat">➕ Nova categoria</button></h3>
     ${tot ? budgetBar('Total das categorias com limite', spent, tot) : '<p class="small">Defina quanto a família pode gastar por mês em cada categoria. O app avisa quando chegar em 80% e quando estourar.</p>'}
     ${inc && tot ? `<p class="small">O orçamento total representa ${(tot / inc * 100).toFixed(0)}% da renda deste mês (${money(inc)}).</p>` : ''}
   </section>
@@ -667,6 +667,14 @@ function bindView(v) {
     go('tx');
   });
   const clr = $('#catClear', v); if (clr) clr.onclick = () => { filter.cat = ''; render(); };
+  const bnc = $('#budgetNewCat', v);
+  if (bnc) bnc.onclick = () => {
+    const c = askNewCategory('despesa');
+    if (!c) return;
+    render();
+    setTimeout(() => { const el = $(`[data-budget="${c.id}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }, 60);
+    toast(`Categoria “${c.name}” criada: defina o limite ✔`);
+  };
   const back = $('#catBack', v); if (back) back.onclick = () => { filter.cat = ''; go('home'); };
   $$('[data-story]', v).forEach((b) => b.onclick = () => {
     const k = b.dataset.story;
@@ -701,7 +709,14 @@ function bindView(v) {
   if (fQ) {
     fQ.oninput = () => { filter.q = fQ.value; const pos = fQ.selectionStart; render(); const n = $('#fQ'); n.focus(); n.setSelectionRange(pos, pos); };
     $('#fMember', v).onchange = (e) => { filter.member = e.target.value; render(); };
-    $('#fCat', v).onchange = (e) => { filter.cat = e.target.value; render(); };
+    $('#fCat', v).onchange = (e) => {
+      if (e.target.value === '__new') {
+        const c = askNewCategory();
+        if (c) { filter.cat = c.id; toast(`Categoria “${c.name}” criada ✔`); }
+        render(); return;
+      }
+      filter.cat = e.target.value; render();
+    };
     $$('[data-kind]', v).forEach((b) => b.onclick = () => { filter.kind = b.dataset.kind; render(); });
   }
 
@@ -819,6 +834,13 @@ const ICON_HINTS = [[/pet|cachorro|gato|ra[cç][aã]o|veterin/, '🐾'], [/acade
   [/escola|curso|faculdade|livro/, '📚'], [/m[eé]dico|sa[uú]de|rem[eé]dio|plano/, '💊'], [/empr[eé]stimo|financiamento|parcela/, '🏦'], [/investi|poupan|reserva/, '📈'],
   [/freela|venda|extra|envio/, '🪙'], [/mercado|feira|padaria|a[cç]ougue/, '🛒'], [/lanche|restaurante|delivery|ifood/, '🍔'], [/filho|crian[cç]a|beb[eê]|escola/, '👶']];
 const suggestIcon = (name) => (ICON_HINTS.find(([re]) => re.test(norm(name))) || [null, '🏷️'])[1];
+// Pergunta nome (e, se não informado, o tipo) e cria a categoria
+function askNewCategory(type) {
+  const name = prompt('Nome da nova categoria:');
+  if (!name || !name.trim()) return null;
+  if (!type) type = confirm(`“${name.trim()}” é categoria de SAÍDA (gasto)?\n\nOK = saída · Cancelar = entrada`) ? 'despesa' : 'receita';
+  return createCategory(name, type);
+}
 function createCategory(name, type, icon) {
   name = (name || '').trim().slice(0, 40);
   if (!name) return null;

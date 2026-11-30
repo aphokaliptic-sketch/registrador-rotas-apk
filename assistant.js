@@ -106,7 +106,7 @@ Como trabalhar:
 - Nunca invente números. Use os dados abaixo e as ferramentas (buscar_lancamentos, resumo_mes) para conferir antes de afirmar algo específico.
 - Respostas curtas por padrão (até ~120 palavras), com os números que importam. Detalhe só quando pedirem um plano ou uma análise.
 - Para planos (sair das dívidas, cortar gastos, reserva): passos numerados, valores mensais concretos e prazos. Priorize dívidas com juros mais altos (rotativo do cartão, cheque especial, Pix parcelado no crédito).
-- Para corrigir algo no app, use as ferramentas. Ao alterar valor, data, descrição, criar ou excluir, explique o motivo no campo "motivo": o usuário vai confirmar na tela. Trocar categoria, definir limite de orçamento e criar meta são aplicados direto.
+- Para corrigir algo no app, use as ferramentas. Ao alterar valor, data, descrição, criar ou excluir, explique o motivo no campo "motivo": o usuário vai confirmar na tela. Trocar categoria, criar categoria, definir limite de orçamento e criar meta são aplicados direto. Se nenhuma categoria existente servir, crie uma com criar_categoria em vez de forçar uma parecida.
 - Se faltar informação para corrigir com segurança (qual lançamento, qual valor), pergunte antes.
 - Você não é consultor financeiro certificado: em decisões grandes (empréstimos, renegociações, investimentos), recomende confirmar condições com o banco ou um profissional.
 - Não use tabelas largas; prefira listas curtas, que cabem na tela do celular.`;
@@ -139,6 +139,8 @@ Como trabalhar:
       }, required: ['tipo', 'valor', 'descricao', 'categoria', 'motivo'] } },
     { name: 'excluir_lancamento', description: 'Exclui um lançamento (ex.: repetido ou que não é gasto/renda de verdade). O usuário confirma.',
       input_schema: { type: 'object', properties: { id: { type: 'string' }, motivo: { type: 'string' } }, required: ['id', 'motivo'] } },
+    { name: 'criar_categoria', description: 'Cria uma categoria nova (quando nenhuma existente serve). Retorna o id para usar em alterar_lancamento/criar_lancamento.',
+      input_schema: { type: 'object', properties: { nome: { type: 'string' }, tipo: { type: 'string', enum: ['entrada', 'saida'] }, icone: { type: 'string', description: 'Um emoji (opcional)' } }, required: ['nome', 'tipo'] } },
     { name: 'definir_orcamento', description: 'Define o limite mensal de uma categoria de saída (0 remove o limite).',
       input_schema: { type: 'object', properties: { categoria: { type: 'string' }, limite: { type: 'number' } }, required: ['categoria', 'limite'] } },
     { name: 'criar_meta', description: 'Cria uma meta de economia da família.',
@@ -183,6 +185,18 @@ Como trabalhar:
           const lim = Math.max(1, Math.min(60, parseInt(inp.limite, 10) || 30));
           txs.sort((a, b) => b.date.localeCompare(a.date));
           return ok(txs.length ? `${txs.length} encontrado(s)${txs.length > lim ? `, mostrando ${lim}` : ''}\nid | data | descrição | valor | categoria | pessoa | origem\n${txs.slice(0, lim).map(txLine).join('\n')}` : 'Nenhum lançamento encontrado.');
+        }
+        case 'criar_categoria': {
+          if (!inp.nome || !['entrada', 'saida'].includes(inp.tipo)) return err('nome e tipo (entrada/saida) são obrigatórios');
+          const type = inp.tipo === 'entrada' ? 'receita' : 'despesa';
+          const existed = cats(type).find((x) => norm(x.name) === norm(inp.nome));
+          const cat = createCategory(inp.nome, type, inp.icone);
+          if (!cat) return err('nome inválido');
+          if (!existed) {
+            logChange(c, { label: `Categoria criada: ${cat.icon} ${cat.name}`, undo: { kind: 'newcat', id: cat.id }, status: 'applied' });
+            stats.changed = true;
+          }
+          return ok(`${existed ? 'Já existia' : 'Criada'}: id=${cat.id} (${cat.name}).`);
         }
         case 'definir_orcamento': {
           const cat = get('cat', inp.categoria);
@@ -279,6 +293,10 @@ Como trabalhar:
     if (u.kind === 'new') remove('tx', u.id);
     if (u.kind === 'cat') put('cat', u.before);
     if (u.kind === 'goal') remove('goal', u.id);
+    if (u.kind === 'newcat') {
+      if (list('tx').some((t) => t.cat === u.id)) { toast('Há lançamentos nessa categoria: troque-os antes de desfazer.'); return; }
+      remove('cat', u.id);
+    }
     d.status = 'undone'; saveConv(c);
     toast('Desfeito ✔'); render();
   }

@@ -1,5 +1,5 @@
 // Service worker: deixa o app abrir sem internet.
-const CACHE = 'nossocaixa-v21';
+const CACHE = 'nossocaixa-v22';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'game.js', 'assistant.js', 'openfinance.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
