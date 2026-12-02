@@ -29,13 +29,19 @@ const OF = (() => {
     const n = norm(text || '');
     return ids.patterns.some((re) => re.test(n));
   }
+  // Olha só a OUTRA PONTA da movimentação: numa saída, quem recebeu; numa entrada, quem pagou.
+  // (O pagador de uma compra é sempre o próprio titular — não pode contar como "casal".)
   function coupleMatch(t, ids = familyIds()) {
-    const parts = [t.paymentData?.payer, t.paymentData?.receiver].filter(Boolean);
-    for (const p of parts) {
-      const doc = String(p.documentNumber?.value || '').replace(/\D/g, '');
+    const out = t.type ? t.type === 'DEBIT' : t.amount < 0;
+    const other = out ? t.paymentData?.receiver : t.paymentData?.payer;
+    if (other) {
+      const doc = String(other.documentNumber?.value || '').replace(/\D/g, '');
       if (doc && ids.docs.has(doc)) return true;
+      if (other.name) return coupleMatchText(other.name, ids);
+      if (doc) return false;
     }
-    return coupleMatchText([t.description, t.descriptionRaw, ...parts.map((p) => p.name)].filter(Boolean).join(' | '), ids);
+    // sem dados da outra ponta: usa a descrição (ex.: "Pix enviado para Ana Angélica")
+    return coupleMatchText([t.description, t.descriptionRaw].filter(Boolean).join(' | '), ids);
   }
 
   function internalReason(t) {
@@ -612,6 +618,13 @@ const OF = (() => {
 
 window.OF = OF;
 try { const m = OF._skipped(); if (OF._cleanCards(m)) OF._saveSkipped(m); } catch (e) { console.error(e); }
+try {
+  if (!localStorage.getItem('nossocaixa.of.fix-casal-v2')) {
+    const c = OF._conf();
+    if (c.lastSync) { delete c.lastSync; localStorage.setItem('nossocaixa.of', JSON.stringify(c)); }
+    localStorage.setItem('nossocaixa.of.fix-casal-v2', '1');
+  }
+} catch (e) { console.error(e); }
 render();
 setTimeout(OF.auto, 1500);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') OF.auto(); });
