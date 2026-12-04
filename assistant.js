@@ -477,6 +477,7 @@ Como trabalhar:
     const items = c && c.day === todayISO() ? c.display : [];
     if (!items.length) return `<div class="ai-empty"><div class="ai-orb"><svg><use href="#i-spark"/></svg></div>
       <h2>Seu assistente financeiro</h2><p class="small">Pergunte, peça um plano ou mande corrigir algo. Pode falar pelo microfone.</p>
+      <button class="ghost sm" id="aiCheck" style="margin-top:10px">Verificar conexão</button><p class="small" id="aiCheckMsg"></p>
       <div class="chips">${SUGGEST.map((s) => `<button class="chip" data-ai-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
     return items.map((d) => {
       if (d.kind === 'user') return `<div class="msg me">${esc(d.text)}</div>`;
@@ -536,12 +537,32 @@ Como trabalhar:
     $('#aiInput', v).oninput = (e) => { draft = e.target.value; };
     $('#aiMic', v).onclick = listen;
     $('#aiNew', v).onclick = () => { if (busy) return; newConv(); render(); };
+    const chk = $('#aiCheck', v);
+    if (chk) chk.onclick = async () => {
+      const out = $('#aiCheckMsg'); out.textContent = 'Verificando…';
+      out.textContent = await checkConnection();
+    };
     $('#aiVoice', v).onclick = () => { const p = prefs(); p.voice = !p.voice; savePrefs(p); if (!p.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); render(); };
     const rate = $('#aiRate', v);
     if (rate) rate.onchange = () => { const p = prefs(); p.rate = parseMoney(rate.value) || 5.5; savePrefs(p); render(); };
     setTimeout(() => window.scrollTo({ top: document.body.scrollHeight }), 30);
   }
 
-  return { view, bind, send, costHtml, _snapshot: snapshot, _priceOf: priceOf };
+  // Diz em português o que falta para o assistente funcionar
+  async function checkConnection() {
+    const c = window.OF && OF._conf ? OF._conf() : {};
+    if (!c.proxyUrl || c.mode !== 'proxy') return '❌ Falta o intermediário: em Ajustes → Bancos, preencha o endereço do Worker e o token.';
+    let r;
+    try { r = await fetch(c.proxyUrl.replace(/\/+$/, '') + '/ai/status', { headers: { 'X-App-Token': c.proxyToken || '' } }); }
+    catch { return '❌ Não consegui falar com o Worker. Confira a internet e o endereço em Ajustes → Bancos.'; }
+    if (r.status === 401) return '❌ O Worker recusou o token: confira o Token do Worker em Ajustes → Bancos.';
+    if (r.status === 404) return '❌ O Worker está com o código antigo: cole o código novo no Cloudflare (Edit code → Deploy).';
+    let j = {}; try { j = await r.json(); } catch { /* */ }
+    if (!j.chaveAnthropic) return '❌ Falta a chave: no Cloudflare, Settings → Variables and Secrets → ANTHROPIC_API_KEY (Secret).';
+    try { await import(SDK_URL); } catch { return '❌ Não consegui baixar a biblioteca da IA. Confira a internet e tente de novo.'; }
+    return '✅ Tudo pronto! Pode conversar com o assistente.';
+  }
+
+  return { view, bind, send, costHtml, checkConnection, _snapshot: snapshot, _priceOf: priceOf };
 })();
 window.AI = AI;

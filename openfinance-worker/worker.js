@@ -85,6 +85,8 @@ export default {
       return isAI ? json(401, { type: 'error', error: { type: 'authentication_error', message: 'Token do app inválido' } }) : json(401, { error: 'Token inválido' });
     }
     if (isAI) return aiProxy(req, env, url, json, cors);
+    // diagnóstico para o botão "Verificar conexão" do app (não revela a chave)
+    if (req.method === 'GET' && url.pathname === '/ai/status') return json(200, { ok: true, versao: 2, chaveAnthropic: !!env.ANTHROPIC_API_KEY });
 
     if (!ALLOWED.some((re) => re.test(url.pathname))) return json(404, { error: 'Rota não permitida' });
 
